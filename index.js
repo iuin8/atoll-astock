@@ -374,7 +374,10 @@ function buildWebTab() {
       // Match Atoll's native open-notch content height. A taller extension tab
       // does not reliably resize the host window (measured window: 228pt incl.
       // shadow), so a 304pt surface overflows and its bottom is clipped square.
-      preferredHeight: 200,
+      // Ask Atoll for a 228pt notch shape: 48pt tab bar + 168pt page +
+      // 12pt notch bottom padding. The host should size the window to
+      // shape + 28pt shadow padding (256pt), which restores the shadow.
+      preferredHeight: 228,
       contentLayout: "contentOnly",
       sections: [],
       allowWebInteraction: true,

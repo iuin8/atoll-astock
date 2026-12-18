@@ -2,6 +2,17 @@
 
 All notable changes to `atoll-astock` are documented here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.13.1] - 2026-12-18
+
+### Fixed
+
+- Restore the notch bottom shadow: request `tab.preferredHeight = 228` (NotchShape height) instead of 200. Atoll now sizes the open window to 228 + 28 shadow = 256pt, while the 168pt page still fits the 228pt shape (48 tab bar + 168 content + 12 bottom padding).
+- Rounded corners, complete footer and full bottom shadow now coexist.
+
+### Changed
+
+- Document that `tab.preferredHeight` is the NotchShape height, not page content height; keep the host-invariant limitation in the public roadmap.
+
 ## [1.13.0] - 2026-12-18
 
 ### Fixed

@@ -2,11 +2,11 @@
 
 An A-share market dashboard for [Atoll](https://github.com/Ebullioscopic/Atoll)'s expanded notch. It registers an **A股** tab with live SSE Composite, STAR 50 and ChiNext quotes, intraday sparklines, 15-minute candlesticks and a hover/crosshair detail view. Node.js serves a local-only dashboard that Atoll embeds; no Electron and no build step.
 
-> **Known limitation (v1.13.0):** on stock Atoll the 168pt content fits the 228pt notch window so the footer and rounded bottom are complete, but that leaves no room for the bottom shadow, so the notch shadow is clipped. Host PR [#1009](https://github.com/Ebullioscopic/Atoll/pull/1009) adds the proper AppKit web mask and window sizing. See [ROADMAP.md](ROADMAP.md).
+> **Notch geometry:** `tab.preferredHeight` is the **NotchShape height**, not the page height. This extension asks for a 228pt shape (48pt tab bar + 168pt page + 12pt notch bottom padding); Atoll adds its 28pt shadow padding and sizes the open window to 256pt.
 
 把 **上证 / 科创50 / 创业板** 做成 Atoll 展开态里的 **A股 tab**：收起刘海完全不显示，展开后点 A股，看到三张实时行情卡，可在 **分时曲线 / 15 分钟 K 线** 间切换，点卡片还能打开详情。
 
-按同花顺的规则做：**卡片和详情都默认固定全天时间轴（09:30–15:00）**，卡片保留 `全天 / 自适应` 切换；详情白色价格线 + 黄色均价 + 量柱 + 悬停十字线，K 线作为第二视图。A股 tab 请求 200pt，但窗口 228pt 分配为 tab bar ~48pt + 内容 168pt + 底部 notch padding 12pt；web 精确使用 **168pt**，宿主用 AppKit 容器 mask 做 22pt 圆角裁剪，页面 stage 用同样的 22pt。
+按同花顺的规则做：**卡片和详情都默认固定全天时间轴（09:30–15:00）**，卡片保留 `全天 / 自适应` 切换；详情白色价格线 + 黄色均价 + 量柱 + 悬停十字线，K 线作为第二视图。A股 tab 请求 **228pt 的 NotchShape**（tab bar ~48pt + 内容 168pt + 底部 notch padding 12pt）；Atoll 额外留 28pt 阴影，展开窗口 256pt。web 精确使用 **168pt**，宿主用 AppKit 容器 mask 做 22pt 圆角裁剪，页面 stage 用同样的 22pt。
 
 ![实时分时面板](preview.png)
 
@@ -38,7 +38,7 @@ An A-share market dashboard for [Atoll](https://github.com/Ebullioscopic/Atoll)'
 不是把整页塞进 Atoll 的 20 KB WebView：
 
 - `index.js` 启动一个只监听 `127.0.0.1` 的本地 HTTP 面板（随机端口）。
-- A股 tab 200pt、web 内容 **168pt**：228pt 窗口 = 顶部 tab bar ~48pt + 内容 168pt + notch 底部 padding 12pt。web 180pt 时 footer 已经完整，但多出的 12pt 把 NotchShape 的圆角底边推到窗口下方，窗口只能在底部按矩形裁切；缩到 168pt 后 notch 底部 12pt padding 和 24pt 圆角回到窗口内。
+- A股 tab 请求 **228pt 的 NotchShape**，web 内容 **168pt**：228 shape = tab bar ~48pt + 内容 168pt + notch 底部 padding 12pt；Atoll 窗口 = 228 shape + 28pt 阴影 = 256pt。之前错误地把 shape 请求成 200pt，同时内容实际占 228pt，撑掉了 28pt 阴影 padding；改为请求 228 后圆角、footer 和阴影同时保留。
 - 168pt 下卡片通过 `@media (max-height: 200px)` 压缩 padding/价格/图表，sparkline 与 footer 完整；详情通过 `@media (max-height: 240px)` 使用 74pt 图表 + 紧凑 8 项数据。
 - A股 tab 的 `webContent` 只放一个 meta refresh，导航到本地面板；面板需要 `allowLocalhostRequests`。
 - 面板页面每 3 秒 `fetch('/data')`；数据里同时带行情、15 分钟 OHLC 和分钟分时，页面只重画 SVG，不重载 WebView。
@@ -46,11 +46,10 @@ An A-share market dashboard for [Atoll](https://github.com/Ebullioscopic/Atoll)'
 
 这样 tab 页面不闪、不重载，分时和 K 线都能画得比内联 HTML 更精细。
 
-## 已知问题（v1.13.0）
+## 宿主侧说明
 
-- **底部阴影被窗口裁剪**：168pt 页面让 228pt 窗口里的 tab bar、内容和 notch 圆角完整显示；代价是窗口没有多余的 28pt 阴影 padding，Notch 阴影在底部被裁剪。圆角、footer、卡片和详情本身完整。
-- 宿主 PR [#1009](https://github.com/Ebullioscopic/Atoll/pull/1009) 用 AppKit 容器 mask 裁 WKWebView，并在 extension payload 到达后同步窗口高度；合并后可以用更大的内容和完整阴影。
-- 当前扩展不依赖该 PR，在 stock Atoll 上即可完整显示圆角。
+- Atoll 目前把 `notchSilhouette` 画在内容大小的 `NotchLayout` 背景上，而不是一个固定的外层 mask；因此扩展必须按 shape 高度正确申报 `tab.preferredHeight`，内容也要控制在该 shape 内。
+- 宿主侧更彻底的修复是把「外壳形状/窗口高度」与内容解耦：窗口按请求的 shape + shadow 自适应，内容只能被裁不能改变外壳。宿主 PR [#1009](https://github.com/Ebullioscopic/Atoll/pull/1009) 跟踪 AppKit 容器 mask 与窗口高度跟随。
 
 ## 运行
 

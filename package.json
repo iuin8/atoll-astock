@@ -1,6 +1,6 @@
 {
   "name": "atoll-astock",
-  "version": "1.13.0",
+  "version": "1.13.1",
   "private": true,
   "type": "module",
   "description": "Atoll 展开态 A股 tab：同花顺式分时/K线，168pt 内容 + 12pt notch padding",
