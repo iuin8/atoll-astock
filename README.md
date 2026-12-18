@@ -76,6 +76,7 @@ npm test
 - 静态契约：无高度断点/旧 168/200 hack、无外链资源、无 `innerHTML` 行情注入、最小字号、ARIA/IDs/landmarks、脚本可解析、无新增 npm 依赖。
 - 运行时（本机 Chrome headless，缺 Chrome 时优雅 skip）：638×260@2x 卡片/详情几何、分时/K线、十字线、键盘与 focus trap、状态与离线恢复、560/760 响应式、0 应用 console error。
 - 独立评审报告：[docs/REVIEW.md](docs/REVIEW.md)。
+- 真机自适应验证（Atoll-Fix，实测窗口 342pt / 视口 638×260）：[docs/LIVE-VALIDATION.md](docs/LIVE-VALIDATION.md)。
 
 ## 架构
 
