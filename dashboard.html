@@ -1,0 +1,1263 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>A股 · 实时</title>
+<style>
+  :root {
+    --text: #f5f5f7;
+    --muted: rgba(235, 235, 245, .54);
+    --faint: rgba(235, 235, 245, .32);
+    --stroke: rgba(255, 255, 255, .09);
+    --up: #ff453a;
+    --down: #30d158;
+    --flat: #8e8e93;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    height: 100%;
+    margin: 0;
+    background: transparent;
+    overflow: hidden;
+  }
+  body {
+    padding: 0;
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+  }
+  button { font: inherit; }
+  .stage {
+    position: absolute;
+    inset: 0;
+    border-radius: 22px;
+    border: 1px solid rgba(255, 255, 255, .06);
+    background: linear-gradient(180deg, rgba(20, 20, 24, .82), rgba(8, 8, 10, .94));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .035), 0 12px 32px rgba(0, 0, 0, .22);
+    overflow: hidden;
+  }
+  .shell {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px 8px;
+  }
+
+  /* top */
+  .top {
+    height: 22px;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .brand { display: flex; align-items: center; gap: 6px; }
+  .brand .dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--flat);
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, .04);
+  }
+  body.live .brand .dot {
+    background: var(--up);
+    box-shadow: 0 0 10px rgba(255, 69, 58, .8);
+    animation: pulse 2.6s ease-in-out infinite;
+  }
+  .brand .name { font-size: 12px; font-weight: 650; letter-spacing: .01em; }
+  .brand .sub { font-size: 9px; font-weight: 550; letter-spacing: .09em; color: var(--faint); }
+
+  .seg {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid rgba(255, 255, 255, .07);
+    border-radius: 7px;
+    background: rgba(255, 255, 255, .045);
+  }
+  .seg button {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--faint);
+    padding: 2px 8px;
+    border-radius: 5px;
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: .01em;
+    cursor: pointer;
+    transition: color .16s ease, background .16s ease;
+  }
+  .seg button:hover { color: var(--muted); }
+  .seg button.active {
+    color: var(--text);
+    background: rgba(255, 255, 255, .14);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .2);
+  }
+  .seg button:focus-visible { outline: 1px solid rgba(255, 255, 255, .4); }
+  .seg.scale { margin-left: 6px; }
+  .seg.scale button { padding: 2px 6px; font-size: 8.5px; }
+
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    color: var(--muted);
+    margin-left: 8px;
+  }
+  .pill {
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .06);
+    border: 1px solid rgba(255, 255, 255, .07);
+    font-weight: 600;
+    color: var(--muted);
+    transition: color .2s ease, background .2s ease, border-color .2s ease;
+  }
+  body.live .pill {
+    color: #ffb4ae;
+    background: rgba(255, 69, 58, .10);
+    border-color: rgba(255, 69, 58, .18);
+  }
+
+  /* cards */
+  .grid {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .card {
+    position: relative;
+    overflow: hidden;
+    min-width: 0;
+    border-radius: 14px;
+    border: 1px solid var(--stroke);
+    background:
+      radial-gradient(130% 85% at 50% -20%, var(--haze, rgba(255, 255, 255, .05)), transparent 70%),
+      linear-gradient(180deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, .025));
+    padding: 9px 10px 7px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    cursor: pointer;
+    transition: border-color .18s ease, transform .18s ease, background .18s ease;
+  }
+  .card:before {
+    content: "";
+    position: absolute;
+    left: 12px; right: 12px; top: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--accent, rgba(255, 255, 255, .3)), transparent);
+    opacity: .55;
+  }
+  .card:hover { transform: translateY(-1px); border-color: rgba(255, 255, 255, .2); }
+  .card:active { transform: translateY(0) scale(.997); }
+  .card:focus-visible { outline: 1px solid rgba(255, 255, 255, .38); outline-offset: 2px; }
+  .head { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .name { font-size: 11px; font-weight: 650; color: rgba(255, 255, 255, .92); white-space: nowrap; }
+  .code { font-size: 8px; letter-spacing: .06em; color: var(--faint); white-space: nowrap; }
+  .tf {
+    margin-left: auto;
+    padding: 1px 3px;
+    border: 1px solid rgba(255, 255, 255, .07);
+    border-radius: 4px;
+    font-size: 7.5px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    color: var(--faint);
+  }
+  .price { font-size: 22px; font-weight: 700; letter-spacing: -.03em; line-height: 1.05; color: var(--text); }
+  .delta {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    font-size: 9.5px;
+    font-weight: 600;
+    color: var(--accent, var(--muted));
+  }
+  .pct { padding: 1px 5px; border-radius: 5px; background: var(--tint, rgba(255, 255, 255, .06)); }
+  .spark { flex: 1; min-height: 42px; margin-top: 2px; display: flex; flex-direction: column; }
+  .spark-chart { flex: 1; min-height: 0; position: relative; }
+  .spark-chart svg { display: block; width: 100%; height: 100%; overflow: visible; transition: opacity .18s ease; }
+  body.switching .spark-chart svg { opacity: .35; }
+  .spark-axis {
+    flex: 0 0 auto;
+    height: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    padding: 0 1px;
+    font-size: 6.5px;
+    color: rgba(235, 235, 245, .27);
+  }
+  body.scale-fit .spark-axis { display: none; }
+  .empty {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 8px;
+    color: var(--faint);
+  }
+
+  /* footer */
+  .foot {
+    height: 12px;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 8.5px;
+    color: rgba(235, 235, 245, .32);
+  }
+  .foot .fdot { width: 3px; height: 3px; border-radius: 50%; background: rgba(235, 235, 245, .25); }
+  .sep { color: rgba(235, 235, 245, .18); }
+  .note { margin-left: auto; color: rgba(235, 235, 245, .26); }
+
+  @media (max-height: 200px) {
+    .card { padding: 7px 9px 5px; gap: 2px; }
+    .price { font-size: 19px; }
+    .delta { font-size: 8.5px; }
+    .spark { min-height: 30px; margin-top: 0; }
+    .spark-axis { height: 6px; font-size: 6px; }
+  }
+
+  /* detail overlay */
+  .detail {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+    background: rgba(0, 0, 0, .48);
+    -webkit-backdrop-filter: blur(14px) saturate(120%);
+    backdrop-filter: blur(14px) saturate(120%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s ease;
+  }
+  .detail.open { opacity: 1; pointer-events: auto; }
+  .detail-card {
+    width: min(660px, 100%);
+    max-height: 100%;
+    padding: 10px 12px 12px;
+    border-radius: 16px;
+    border: 1px solid rgba(255, 255, 255, .12);
+    background: rgba(18, 18, 22, .94);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .06);
+    transform: translateY(6px) scale(.985);
+    transition: transform .2s ease;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .detail-card:focus { outline: none; }
+  .detail.open .detail-card { transform: none; }
+  .detail-head { display: flex; align-items: center; gap: 10px; padding: 2px 2px 6px; }
+  .detail-title { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .detail-name { font-size: 14px; font-weight: 700; }
+  .detail-code { font-size: 8px; letter-spacing: .06em; color: var(--faint); }
+  .detail-quote { margin-left: auto; display: flex; align-items: baseline; gap: 8px; }
+  .detail-price { font-size: 24px; font-weight: 700; letter-spacing: -.03em; }
+  .detail-delta { display: flex; align-items: baseline; gap: 4px; font-size: 10px; font-weight: 600; color: var(--accent, var(--muted)); }
+  .detail-delta .pct { background: var(--tint, rgba(255, 255, 255, .06)); }
+  .detail-mode {
+    padding: 2px 6px;
+    border: 1px solid rgba(255, 255, 255, .08);
+    border-radius: 5px;
+    font-size: 8px;
+    font-weight: 600;
+    color: var(--muted);
+    letter-spacing: .04em;
+  }
+  .detail-close {
+    width: 22px; height: 22px;
+    border: 1px solid rgba(255, 255, 255, .08);
+    border-radius: 50%;
+    background: rgba(255, 255, 255, .05);
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .detail-close:hover { color: var(--text); background: rgba(255, 255, 255, .1); }
+  .detail-close:focus, .detail-close:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, .14); }
+  .detail-chart { height: 154px; display: flex; flex-direction: column; min-height: 0; position: relative; }
+  .detail-canvas { flex: 1; min-height: 0; position: relative; }
+  .chart-legend {
+    position: absolute;
+    top: 0;
+    left: 2px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 7.5px;
+    color: rgba(235, 235, 245, .34);
+    pointer-events: none;
+  }
+  .chart-legend span { display: flex; align-items: center; gap: 4px; }
+  .legend-dot { width: 4px; height: 4px; border-radius: 50%; background: #f5f5f7; }
+  .legend-dot.avg { background: #ffd60a; }
+  .legend-dash { width: 8px; height: 0; border-top: 1px dashed rgba(235, 235, 245, .35); }
+  .chart-note {
+    position: absolute;
+    left: 0; right: 0; top: 50%;
+    transform: translateY(-50%);
+    text-align: center;
+    font-size: 8.5px;
+    color: rgba(235, 235, 245, .3);
+    pointer-events: none;
+  }
+  .detail-canvas svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  .crosshair-layer {
+    position: absolute;
+    left: 0; right: 0; top: 0; bottom: 12px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .12s ease;
+  }
+  .crosshair-layer.visible { opacity: 1; }
+  .crosshair-line {
+    position: absolute;
+    top: 0; bottom: 0;
+    width: 1px;
+    background: rgba(255, 255, 255, .26);
+  }
+  .crosshair-dot {
+    position: absolute;
+    width: 5px; height: 5px;
+    margin: -2.5px 0 0 -2.5px;
+    border-radius: 50%;
+    background: #f5f5f7;
+    box-shadow: 0 0 0 2px rgba(0, 0, 0, .45);
+  }
+  .crosshair-tip {
+    position: absolute;
+    display: none;
+    padding: 4px 6px;
+    border: 1px solid rgba(255, 255, 255, .12);
+    border-radius: 6px;
+    background: rgba(18, 18, 22, .96);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+    color: #f5f5f7;
+    font-size: 8px;
+    line-height: 1.45;
+    white-space: nowrap;
+  }
+  .crosshair-layer.visible .crosshair-tip { display: block; }
+  .axis {
+    height: 12px;
+    flex: 0 0 auto;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    padding: 0 2px;
+    font-size: 7.5px;
+    color: rgba(235, 235, 245, .3);
+  }
+  .detail-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    margin-top: 2px;
+  }
+  .stat {
+    padding: 5px 7px;
+    border: 1px solid rgba(255, 255, 255, .06);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, .035);
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .stat span { font-size: 7.5px; color: var(--faint); }
+  .stat b { font-size: 10.5px; font-weight: 600; color: rgba(255, 255, 255, .9); }
+
+  /* Compact notch height: keep the detail readable inside 200pt. */
+  @media (max-height: 240px) {
+    .detail { padding: 6px; }
+    .detail-card { padding: 6px 8px 7px; }
+    .detail-head { padding: 0 0 3px; gap: 6px; }
+    .detail-name { font-size: 12px; }
+    .detail-code { font-size: 7px; }
+    .detail-price { font-size: 18px; }
+    .detail-delta { font-size: 8px; }
+    .detail-mode { padding: 1px 5px; font-size: 8px; }
+    .detail-close { width: 16px; height: 16px; }
+    .detail-chart { height: 74px; }
+    .chart-legend { font-size: 6.5px; gap: 6px; top: 1px; }
+    .axis { height: 9px; font-size: 6.5px; }
+    .crosshair-tip { padding: 2px 4px; font-size: 7px; }
+    .detail-stats { gap: 2px; margin-top: 0; }
+    .stat { padding: 2px 4px; border-radius: 5px; }
+    .stat span { font-size: 6.5px; }
+    .stat b { font-size: 8.5px; }
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: .55; transform: scale(.86); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .brand .dot { animation: none; }
+    .card, .spark svg, .detail, .detail-card, .seg button { transition: none; }
+  }
+</style>
+</head>
+<body>
+  <div class="stage">
+  <div class="shell">
+    <header class="top">
+      <div class="brand">
+        <span class="dot"></span>
+        <span class="name">A股</span>
+        <span class="sub" id="modeSub">CN · 分时</span>
+      </div>
+      <div class="seg mode" role="tablist" aria-label="图表模式">
+        <button type="button" data-mode="line" class="active" aria-pressed="true">分时</button>
+        <button type="button" data-mode="candle" aria-pressed="false">K线</button>
+      </div>
+      <div class="seg scale" role="group" aria-label="卡片时间轴">
+        <button type="button" data-scale="fixed" class="active" aria-pressed="true">全天</button>
+        <button type="button" data-scale="fit" aria-pressed="false">自适应</button>
+      </div>
+      <div class="status">
+        <span class="pill" id="market" aria-live="polite">加载中</span>
+        <span id="clock">--:--</span>
+      </div>
+    </header>
+    <main class="grid" id="grid"></main>
+    <footer class="foot">
+      <span class="fdot"></span>
+      <span>腾讯财经</span>
+      <span class="sep">·</span>
+      <span id="modeHint">实时分时</span>
+      <span class="sep">·</span>
+      <span id="updated">等待数据</span>
+      <span class="note">仅供参考</span>
+    </footer>
+  </div>
+  </div>
+
+  <div class="detail" id="detail" aria-hidden="true">
+    <div class="detail-card" id="detailCard" tabindex="-1" role="dialog" aria-modal="true" aria-label="指数详情">
+      <div class="detail-head">
+        <div class="detail-title">
+          <span class="detail-name" id="detailName">--</span>
+          <span class="detail-code" id="detailCode"></span>
+        </div>
+        <div class="detail-quote">
+          <span class="detail-price" id="detailPrice">--</span>
+          <span class="detail-delta" id="detailDelta"><span class="pts">--</span><span class="pct">--</span></span>
+        </div>
+        <span class="detail-mode" id="detailMode">分时</span>
+        <button type="button" class="detail-close" id="detailClose" aria-label="关闭详情">×</button>
+      </div>
+      <div class="detail-chart" id="detailChart">
+        <div class="detail-canvas" id="detailCanvas"></div>
+        <div class="axis" id="detailAxis"></div>
+        <div class="crosshair-layer" id="crosshairLayer" aria-hidden="true">
+          <div class="crosshair-line" id="crosshairLine"></div>
+          <div class="crosshair-dot" id="crosshairDot"></div>
+          <div class="crosshair-tip" id="crosshairTip"></div>
+        </div>
+      </div>
+      <div class="detail-stats" id="detailStats"></div>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    "use strict";
+
+    var params = new URLSearchParams(location.search);
+    if (params.has("preview")) document.body.style.background = "#0b0b0f";
+
+    var INDICES = [
+      { code: "sh000001", label: "上证" },
+      { code: "sh000688", label: "科创50" },
+      { code: "sz399006", label: "创业板" }
+    ];
+
+    var grid = document.getElementById("grid");
+    var marketEl = document.getElementById("market");
+    var clockEl = document.getElementById("clock");
+    var updatedEl = document.getElementById("updated");
+    var modeSub = document.getElementById("modeSub");
+    var modeHint = document.getElementById("modeHint");
+    var detail = document.getElementById("detail");
+    var detailCard = document.getElementById("detailCard");
+    var detailName = document.getElementById("detailName");
+    var detailCode = document.getElementById("detailCode");
+    var detailPrice = document.getElementById("detailPrice");
+    var detailDelta = document.getElementById("detailDelta");
+    var detailMode = document.getElementById("detailMode");
+    var detailChart = document.getElementById("detailChart");
+    var detailCanvas = document.getElementById("detailCanvas");
+    var detailAxis = document.getElementById("detailAxis");
+    var crosshairLayer = document.getElementById("crosshairLayer");
+    var crosshairLine = document.getElementById("crosshairLine");
+    var crosshairDot = document.getElementById("crosshairDot");
+    var crosshairTip = document.getElementById("crosshairTip");
+    var detailStats = document.getElementById("detailStats");
+    var detailClose = document.getElementById("detailClose");
+    var modeButtons = Array.prototype.slice.call(document.querySelectorAll(".seg.mode button"));
+    var scaleButtons = Array.prototype.slice.call(document.querySelectorAll(".seg.scale button"));
+
+    var state = { quotes: [], candles: [], minute: [], phase: "", updatedAt: 0 };
+    var cards = {};
+    var selectedCode = null;
+    var lastCard = null;
+    var lastPhase = "";
+    var pendingDetail = params.get("detail");
+    var debugCrosshair = params.get("crosshair");
+    var lastCrosshairRatio = null;
+
+    var savedMode = null;
+    try { savedMode = localStorage.getItem("atoll-astock-mode"); } catch (error) {}
+    var mode = "line";
+    if (params.get("mode") === "candle" || params.get("mode") === "line") mode = params.get("mode");
+    else if (savedMode === "candle") mode = "candle";
+
+    var savedScale = null;
+    try { savedScale = localStorage.getItem("atoll-astock-scale"); } catch (error) {}
+    var scale = "fixed";
+    if (params.get("scale") === "fit" || params.get("scale") === "fixed") scale = params.get("scale");
+    else if (savedScale === "fit") scale = "fit";
+
+    function fmtPrice(value) {
+      return Number.isFinite(value) ? value.toFixed(2) : "--";
+    }
+    function fmtPct(value) {
+      return Number.isFinite(value) ? (value > 0 ? "+" : "") + value.toFixed(2) + "%" : "--";
+    }
+    function fmtPts(value) {
+      return Number.isFinite(value) ? (value > 0 ? "+" : "") + value.toFixed(2) : "--";
+    }
+    function fmtPlainPct(value) {
+      return Number.isFinite(value) ? value.toFixed(2) + "%" : "--";
+    }
+    function fmtAmount(value) {
+      if (!Number.isFinite(value) || value <= 0) return "--";
+      if (value >= 10000) return (value / 10000).toFixed(2) + " 亿";
+      return value.toFixed(0) + " 万";
+    }
+    function colorOf(pct) {
+      return pct > 0 ? "#ff453a" : pct < 0 ? "#30d158" : "#8e8e93";
+    }
+    function tintOf(pct) {
+      return pct > 0 ? "rgba(255, 69, 58, .13)" : pct < 0 ? "rgba(48, 209, 88, .12)" : "rgba(142, 142, 147, .10)";
+    }
+    function hazeOf(pct) {
+      return pct > 0 ? "rgba(255, 69, 58, .07)" : pct < 0 ? "rgba(48, 209, 88, .06)" : "rgba(142, 142, 147, .05)";
+    }
+    function dateLabel() {
+      var date = new Date(state.updatedAt || Date.now());
+      return String(date.getMonth() + 1).padStart(2, "0") + "/" + String(date.getDate()).padStart(2, "0");
+    }
+    function fmtVolume(value) {
+      if (!Number.isFinite(value) || value <= 0) return "--";
+      if (value >= 100000000) return (value / 100000000).toFixed(2) + " 亿手";
+      if (value >= 10000) return (value / 10000).toFixed(2) + " 万手";
+      return value.toFixed(0) + " 手";
+    }
+    function fmtQuoteTime(value) {
+      var text = String(value || "");
+      if (text.length < 14) return "--";
+      return text.slice(8, 10) + ":" + text.slice(10, 12) + ":" + text.slice(12, 14);
+    }
+    function codeLabel(code) {
+      return (code.slice(0, 2) === "sh" ? "SH" : "SZ") + " · " + code.slice(2);
+    }
+    function findQuote(code) {
+      for (var i = 0; i < state.quotes.length; i++) {
+        if (state.quotes[i].code === code) return state.quotes[i];
+      }
+      return null;
+    }
+
+    function makeCard(index, order) {
+      var el = document.createElement("section");
+      el.className = "card";
+      el.tabIndex = 0;
+      el.setAttribute("role", "button");
+      el.setAttribute("title", "点击查看详情");
+      el.innerHTML =
+        '<div class="head"><span class="name"></span><span class="code"></span><span class="tf">分时</span></div>' +
+        '<div class="price">--</div>' +
+        '<div class="delta"><span class="pts">--</span><span class="pct">--</span></div>' +
+        '<div class="spark"><div class="spark-chart"><div class="empty">加载中</div></div>' +
+        '<div class="spark-axis"><span>09:30</span><span>11:30 / 13:00</span><span>15:00</span></div></div>';
+      grid.appendChild(el);
+      cards[index.code] = {
+        el: el,
+        name: el.querySelector(".name"),
+        code: el.querySelector(".code"),
+        tf: el.querySelector(".tf"),
+        price: el.querySelector(".price"),
+        pts: el.querySelector(".pts"),
+        pct: el.querySelector(".pct"),
+        chart: el.querySelector(".spark-chart"),
+        order: order
+      };
+      el.addEventListener("click", function () { openDetail(index.code); });
+      el.addEventListener("keydown", function (event) {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          openDetail(index.code);
+        }
+      });
+    }
+
+    function liveMinute(quote, minute, candles) {
+      var series = Array.isArray(minute)
+        ? minute.map(function (point) { return [point[0], point[1], Number(point[2]) || 0]; })
+        : [];
+      if (!series.length && Array.isArray(candles)) {
+        series = candles.map(function (candle, index) { return [String(index), candle.close, 0]; });
+      }
+      if (state.phase === "交易中" && Number.isFinite(quote.price)) {
+        var lastVolume = series.length ? series[series.length - 1][2] : 0;
+        series.push(["now", quote.price, lastVolume]);
+      }
+      return series;
+    }
+
+    function liveCandles(quote, candles) {
+      if (!Array.isArray(candles) || !candles.length) return [];
+      var series = candles.map(function (candle) {
+        return { open: candle.open, close: candle.close, high: candle.high, low: candle.low, volume: Number(candle.volume) || 0 };
+      });
+      if (state.phase === "交易中" && Number.isFinite(quote.price)) {
+        var last = series[series.length - 1];
+        last.close = quote.price;
+        if (quote.price > last.high) last.high = quote.price;
+        if (quote.price < last.low) last.low = quote.price;
+      }
+      return series;
+    }
+
+    function rangeFor(values, previousClose) {
+      var min = Infinity;
+      var max = -Infinity;
+      for (var i = 0; i < values.length; i++) {
+        if (values[i] < min) min = values[i];
+        if (values[i] > max) max = values[i];
+      }
+      if (Number.isFinite(previousClose)) {
+        if (previousClose < min) min = previousClose;
+        if (previousClose > max) max = previousClose;
+      }
+      if (!Number.isFinite(min) || !Number.isFinite(max)) return { min: 0, max: 1 };
+      var pad = (max - min) * 0.1;
+      if (!pad) pad = 1;
+      return { min: min - pad, max: max + pad };
+    }
+
+    function minuteIndex(minutes) {
+      if (minutes <= 11 * 60 + 30) return Math.min(Math.max(minutes - (9 * 60 + 30), 0), 120);
+      return 121 + Math.min(Math.max(minutes - 13 * 60, 0), 120);
+    }
+    function timeToX(label, W, index, count) {
+      var minutes = -1;
+      if (label === "now") {
+        var date = new Date(state.updatedAt || Date.now());
+        minutes = date.getHours() * 60 + date.getMinutes();
+      } else if (/^\d{4}$/.test(label)) {
+        minutes = Number(label.slice(0, 2)) * 60 + Number(label.slice(2, 4));
+      }
+      if (minutes < 0) return count > 1 ? (index / (count - 1)) * W : 0;
+      return (minuteIndex(minutes) / 241) * W;
+    }
+
+    function labelMinutes(label) {
+      if (label === "now") {
+        var date = new Date(state.updatedAt || Date.now());
+        return date.getHours() * 60 + date.getMinutes();
+      }
+      if (/^\d{4}$/.test(label)) return Number(label.slice(0, 2)) * 60 + Number(label.slice(2, 4));
+      return -1;
+    }
+    function spansAfternoon(series) {
+      if (!series.length) return false;
+      return labelMinutes(series[series.length - 1][0]) >= 13 * 60;
+    }
+    function labelDisplay(label) {
+      if (label === "now") {
+        var date = new Date(state.updatedAt || Date.now());
+        return String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0");
+      }
+      if (/^\d{4}$/.test(label)) return label.slice(0, 2) + ":" + label.slice(2, 4);
+      return "";
+    }
+
+    function gridLines(W, H, showSplit, showVertical) {
+      var out = "";
+      out += '<line x1="0" y1="' + (H * 0.33).toFixed(1) + '" x2="' + W + '" y2="' + (H * 0.33).toFixed(1)
+        + '" stroke="rgba(255,255,255,.05)" stroke-width="1" vector-effect="non-scaling-stroke"/>';
+      out += '<line x1="0" y1="' + (H * 0.66).toFixed(1) + '" x2="' + W + '" y2="' + (H * 0.66).toFixed(1)
+        + '" stroke="rgba(255,255,255,.05)" stroke-width="1" vector-effect="non-scaling-stroke"/>';
+      if (showVertical) {
+        out += '<line x1="' + (W * 0.25).toFixed(1) + '" y1="0" x2="' + (W * 0.25).toFixed(1) + '" y2="' + H
+          + '" stroke="rgba(255,255,255,.04)" stroke-width="1" vector-effect="non-scaling-stroke"/>';
+        out += '<line x1="' + (W * 0.75).toFixed(1) + '" y1="0" x2="' + (W * 0.75).toFixed(1) + '" y2="' + H
+          + '" stroke="rgba(255,255,255,.04)" stroke-width="1" vector-effect="non-scaling-stroke"/>';
+      }
+      if (showSplit) {
+        out += '<line x1="' + (W / 2).toFixed(1) + '" y1="0" x2="' + (W / 2).toFixed(1) + '" y2="' + H
+          + '" stroke="rgba(255,255,255,.06)" stroke-width="1" stroke-dasharray="2 5" vector-effect="non-scaling-stroke"/>';
+      }
+      return out;
+    }
+
+    function baselineLine(quote, min, max, y, W, H) {
+      if (!Number.isFinite(quote.previousClose) || quote.previousClose <= min || quote.previousClose >= max) return "";
+      var baseline = y(quote.previousClose).toFixed(1);
+      return '<line x1="0" y1="' + baseline + '" x2="' + W + '" y2="' + baseline
+        + '" stroke="rgba(255,255,255,.17)" stroke-width="1" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>';
+    }
+
+    function lastDot(x, y, accent) {
+      return '<circle cx="' + x.toFixed(2) + '" cy="' + y.toFixed(2) + '" r="4.4" fill="' + accent + '" opacity=".16"/>'
+        + '<circle cx="' + x.toFixed(2) + '" cy="' + y.toFixed(2) + '" r="2" fill="' + accent + '"/>';
+    }
+
+    function volumeBars(series, W, H, large) {
+      if (!large || series.length < 2) return "";
+      var values = [];
+      var maxVolume = 0;
+      var previousVolume = null;
+      var i;
+      for (i = 0; i < series.length; i++) {
+        var cumulative = Number(series[i][2]);
+        if (!Number.isFinite(cumulative)) continue;
+        var volume = previousVolume === null ? Math.max(0, cumulative) : Math.max(0, cumulative - previousVolume);
+        previousVolume = cumulative;
+        var x = timeToX(series[i][0], W, i, series.length);
+        var up = i === 0 || series[i][1] >= series[i - 1][1];
+        values.push({ x: x, v: volume, up: up });
+        if (volume > maxVolume) maxVolume = volume;
+      }
+      if (!maxVolume) return "";
+      var bottom = H;
+      var area = 14;
+      var barWidth = Math.max(1, (W / Math.max(series.length, 1)) * 0.58);
+      var out = "";
+      for (i = 0; i < values.length; i++) {
+        var item = values[i];
+        if (item.v <= 0) continue;
+        var height = Math.max(1, (item.v / maxVolume) * area);
+        out += '<rect x="' + (item.x - barWidth / 2).toFixed(2) + '" y="' + (bottom - height).toFixed(2)
+          + '" width="' + barWidth.toFixed(2) + '" height="' + height.toFixed(2)
+          + '" fill="' + (item.up ? "#ff453a" : "#30d158") + '" opacity=".46"/>';
+      }
+      return out;
+    }
+
+    function renderLine(quote, series, W, H, large, order, fixed) {
+      if (!series.length) return '<div class="empty">分时数据加载中</div>';
+      var values = series.map(function (item) { return item[1]; });
+      var range = rangeFor(values, quote.previousClose);
+      var min = range.min;
+      var max = range.max;
+      var span = max - min;
+      var plotH = large ? H - 20 : H;
+      var y = function (value) { return plotH - ((value - min) / span) * plotH; };
+      var d = "";
+      var averagePath = "";
+      var sum = 0;
+      var step = W / Math.max(series.length - 1, 1);
+      var i;
+      for (i = 0; i < series.length; i++) {
+        var x = fixed ? timeToX(series[i][0], W, i, series.length) : step * i;
+        d += (i === 0 ? "M" : "L") + x.toFixed(2) + " " + y(series[i][1]).toFixed(2) + " ";
+        sum += series[i][1];
+        averagePath += (i === 0 ? "M" : "L") + x.toFixed(2) + " " + y(sum / (i + 1)).toFixed(2) + " ";
+      }
+
+      var firstX = fixed ? timeToX(series[0][0], W, 0, series.length) : 0;
+      var lastX = fixed ? timeToX(series[series.length - 1][0], W, series.length - 1, series.length) : W;
+      var out = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="实时分时曲线">';
+      out += '<defs><linearGradient id="gl' + order + '" x1="0" y1="0" x2="0" y2="1">'
+        + '<stop offset="0" stop-color="#5ac8fa" stop-opacity=".20"/>'
+        + '<stop offset="1" stop-color="#5ac8fa" stop-opacity="0"/>'
+        + '</linearGradient></defs>';
+      out += gridLines(W, plotH, true, true);
+      out += baselineLine(quote, min, max, y, W, plotH);
+      out += '<path d="' + d + 'L ' + lastX.toFixed(2) + ' ' + plotH + ' L ' + firstX.toFixed(2) + ' ' + plotH + ' Z" fill="url(#gl' + order + ')"/>';
+      out += '<path d="' + d + '" fill="none" stroke="#f5f5f7" stroke-opacity=".12" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>';
+      out += '<path d="' + d + '" fill="none" stroke="#f5f5f7" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>';
+      if (large) {
+        out += '<path d="' + averagePath + '" fill="none" stroke="#ffd60a" stroke-opacity=".82" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>';
+      }
+      var last = series[series.length - 1];
+      if (large) {
+        var lastLineY = y(last[1]).toFixed(1);
+        out += '<line x1="0" y1="' + lastLineY + '" x2="' + W + '" y2="' + lastLineY
+          + '" stroke="rgba(255,255,255,.15)" stroke-width="1" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>';
+      }
+      out += lastDot(lastX, y(last[1]), "#f5f5f7");
+      out += volumeBars(series, W, H, large);
+      out += '</svg>';
+      return out;
+    }
+
+    function renderCandles(quote, candles, W, H, large, order, fixedSlots) {
+      if (!candles.length) return '<div class="empty">K线数据加载中</div>';
+      var lows = [];
+      var highs = [];
+      for (var i = 0; i < candles.length; i++) {
+        lows.push(candles[i].low);
+        highs.push(candles[i].high);
+      }
+      var range = rangeFor(lows.concat(highs), quote.previousClose);
+      var min = range.min;
+      var max = range.max;
+      var span = max - min;
+      var plotH = large ? H - 20 : H;
+      var y = function (value) { return plotH - ((value - min) / span) * plotH; };
+      var totalSlots = fixedSlots ? 18 : Math.max(candles.length, 1);
+      var step = W / totalSlots;
+      var bodyWidth = large
+        ? Math.min(12, Math.max(4, step * 0.55))
+        : Math.max(3, Math.min(6, step * 0.55));
+      var accent = colorOf(quote.pct);
+
+      var out = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="15分钟K线">';
+      out += gridLines(W, plotH, fixedSlots, false);
+      out += baselineLine(quote, min, max, y, W, plotH);
+
+      for (var j = 0; j < candles.length; j++) {
+        var candle = candles[j];
+        var slot = fixedSlots && Number.isFinite(candle.slot) ? candle.slot : j;
+        var x = step * slot + step / 2;
+        var up = candle.close >= candle.open;
+        var candleColor = up ? "#ff453a" : "#30d158";
+        var openY = y(candle.open);
+        var closeY = y(candle.close);
+        var top = Math.min(openY, closeY);
+        var height = Math.max(1, Math.abs(openY - closeY));
+        out += '<line x1="' + x.toFixed(2) + '" y1="' + y(candle.high).toFixed(2) + '" x2="' + x.toFixed(2)
+          + '" y2="' + y(candle.low).toFixed(2) + '" stroke="' + candleColor
+          + '" stroke-width="1" opacity=".85" vector-effect="non-scaling-stroke"/>';
+        out += '<rect x="' + (x - bodyWidth / 2).toFixed(2) + '" y="' + top.toFixed(2)
+          + '" width="' + bodyWidth.toFixed(2) + '" height="' + height.toFixed(2)
+          + '" rx=".6" fill="' + candleColor + '"/>';
+      }
+
+      var last = candles[candles.length - 1];
+      var lastSlot = fixedSlots && Number.isFinite(last.slot) ? last.slot : candles.length - 1;
+      if (large) {
+        var candleLineY = y(last.close).toFixed(1);
+        out += '<line x1="0" y1="' + candleLineY + '" x2="' + W + '" y2="' + candleLineY
+          + '" stroke="rgba(255,255,255,.15)" stroke-width="1" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>';
+      }
+      out += lastDot(step * lastSlot + step / 2, y(last.close), accent);
+
+      if (large) {
+        var maxVolume = 0;
+        var j;
+        for (j = 0; j < candles.length; j++) {
+          var volume = Number(candles[j].volume) || 0;
+          if (volume > maxVolume) maxVolume = volume;
+        }
+        if (maxVolume > 0) {
+          var area = 14;
+          var barWidth = Math.max(2, step * 0.55);
+          for (j = 0; j < candles.length; j++) {
+            var candleVolume = Number(candles[j].volume) || 0;
+            if (candleVolume <= 0) continue;
+            var volumeHeight = Math.max(1, (candleVolume / maxVolume) * area);
+            var volumeSlot = Number.isFinite(candles[j].slot) ? candles[j].slot : j;
+            var volumeX = step * volumeSlot + step / 2;
+            out += '<rect x="' + (volumeX - barWidth / 2).toFixed(2) + '" y="' + (H - volumeHeight).toFixed(2)
+              + '" width="' + barWidth.toFixed(2) + '" height="' + volumeHeight.toFixed(2)
+              + '" fill="' + (candles[j].close >= candles[j].open ? "#ff453a" : "#30d158") + '" opacity=".46"/>';
+          }
+        }
+      }
+      out += '</svg>';
+      return out;
+    }
+
+    function chartFor(quote, candles, minute, large, order) {
+      var W = large ? 620 : 220;
+      var H = large ? 140 : 110;
+      var fixed = large || scale === "fixed";
+      if (mode === "line") {
+        return renderLine(quote, liveMinute(quote, minute, candles), W, H, large, order, fixed);
+      }
+      return renderCandles(quote, liveCandles(quote, candles), W, H, large, order, fixed);
+    }
+
+    function renderCard(quote, candles, minute) {
+      var card = cards[quote.code];
+      if (!card) return;
+      var pct = Number.isFinite(quote.pct) ? quote.pct : 0;
+      card.el.style.setProperty("--accent", colorOf(pct));
+      card.el.style.setProperty("--tint", tintOf(pct));
+      card.el.style.setProperty("--haze", hazeOf(pct));
+      card.name.textContent = quote.label || quote.name || "";
+      card.code.textContent = codeLabel(quote.code);
+      card.tf.textContent = mode === "line" ? "分时" : "15M";
+      card.price.textContent = fmtPrice(quote.price);
+      card.pts.textContent = fmtPts(quote.change);
+      card.pct.textContent = fmtPct(pct);
+      card.chart.innerHTML = chartFor(quote, candles, minute, false, card.order);
+    }
+
+    function axisLineHtml() {
+      return '<span>09:30</span><span>10:30</span><span>11:30 / 13:00</span><span>14:00</span><span>15:00</span>';
+    }
+
+    function axisCandleHtml() {
+      return '<span>09:30</span><span>11:30 / 13:00</span><span>15:00</span>';
+    }
+
+    function slotLabel(slot) {
+      var minutes = slot < 9 ? 9 * 60 + 30 + slot * 15 : 13 * 60 + (slot - 9) * 15;
+      return String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
+    }
+
+    function hideCrosshair() {
+      crosshairLayer.classList.remove("visible");
+      lastCrosshairRatio = null;
+    }
+
+    function crosshairAt(ratio) {
+      var quote = findQuote(selectedCode);
+      if (!quote) return null;
+      var idx = -1;
+      for (var i = 0; i < INDICES.length; i++) {
+        if (INDICES[i].code === selectedCode) { idx = i; break; }
+      }
+      if (idx < 0) return null;
+      var candles = state.candles[idx] || [];
+      var minute = state.minute[idx] || [];
+
+      if (mode === "line") {
+        var series = liveMinute(quote, minute, candles);
+        if (!series.length) return null;
+        var targetIndex = ratio * 241;
+        var best = null;
+        var bestDistance = Infinity;
+        for (var j = 0; j < series.length; j++) {
+          var minutes = labelMinutes(series[j][0]);
+          if (minutes < 0) continue;
+          var distance = Math.abs(minuteIndex(minutes) - targetIndex);
+          if (distance < bestDistance) {
+            bestDistance = distance;
+            best = series[j];
+          }
+        }
+        if (!best) return null;
+        var values = series.map(function (item) { return item[1]; });
+        var range = rangeFor(values, quote.previousClose);
+        var pct = Number.isFinite(quote.previousClose) && quote.previousClose
+          ? (best[1] / quote.previousClose - 1) * 100
+          : 0;
+        var y = 120 - ((best[1] - range.min) / (range.max - range.min)) * 120;
+        return {
+          type: "line",
+          price: best[1],
+          pct: pct,
+          time: labelDisplay(best[0]),
+          x: minuteIndex(labelMinutes(best[0])) / 241,
+          y: y,
+        };
+      }
+
+      var slot = Math.min(17, Math.max(0, Math.floor(ratio * 18)));
+      var candle = null;
+      for (var k = 0; k < candles.length; k++) {
+        if (Number(candles[k].slot) === slot) { candle = candles[k]; break; }
+      }
+      if (!candle) return null;
+      var candleLows = [];
+      var candleHighs = [];
+      for (var m = 0; m < candles.length; m++) {
+        candleLows.push(candles[m].low);
+        candleHighs.push(candles[m].high);
+      }
+      var candleRange = rangeFor(candleLows.concat(candleHighs), quote.previousClose);
+      var candlePct = Number.isFinite(quote.previousClose) && quote.previousClose
+        ? (candle.close / quote.previousClose - 1) * 100
+        : 0;
+      var candleY = 120 - ((candle.close - candleRange.min) / (candleRange.max - candleRange.min)) * 120;
+      return {
+        type: "candle",
+        candle: candle,
+        pct: candlePct,
+        time: slotLabel(slot),
+        x: (slot + 0.5) / 18,
+        y: candleY,
+      };
+    }
+
+    function onCrosshairMove(event) {
+      if (!selectedCode || !detail.classList.contains("open")) return;
+      var rect = detailCanvas.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) return;
+      var ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+      var info = crosshairAt(ratio);
+      if (!info) return hideCrosshair();
+      lastCrosshairRatio = info.x;
+
+      var xPx = (Number.isFinite(info.x) ? info.x : ratio) * rect.width;
+      var yPx = (info.y / 140) * rect.height;
+      crosshairLine.style.left = xPx.toFixed(1) + "px";
+      crosshairDot.style.left = xPx.toFixed(1) + "px";
+      crosshairDot.style.top = yPx.toFixed(1) + "px";
+
+      var tip;
+      if (info.type === "line") {
+        tip = '<b>' + info.time + '</b>&nbsp;&nbsp;' + fmtPrice(info.price)
+          + '&nbsp;&nbsp;<span style="color:' + colorOf(info.pct) + '">' + fmtPct(info.pct) + '</span>';
+      } else {
+        tip = '<b>' + info.time + '</b>&nbsp;&nbsp;' + fmtPrice(info.candle.close)
+          + '<br>开 ' + fmtPrice(info.candle.open) + '&nbsp; 高 ' + fmtPrice(info.candle.high)
+          + '&nbsp; 低 ' + fmtPrice(info.candle.low);
+      }
+      crosshairTip.innerHTML = tip;
+      var tipLeft = xPx + 8;
+      if (tipLeft + 158 > rect.width) tipLeft = xPx - 166;
+      crosshairTip.style.left = Math.max(2, tipLeft).toFixed(1) + "px";
+      crosshairTip.style.top = Math.max(2, Math.min(rect.height - 34, yPx - 36)).toFixed(1) + "px";
+      crosshairLayer.classList.add("visible");
+    }
+
+    function refreshCrosshair() {
+      if (lastCrosshairRatio === null) {
+        crosshairLayer.classList.remove("visible");
+        return;
+      }
+      requestAnimationFrame(function () { showCrosshairAt(lastCrosshairRatio); });
+    }
+
+    function showCrosshairAt(ratio) {
+      if (!selectedCode) return;
+      var rect = detailCanvas.getBoundingClientRect();
+      if (rect.width < 1) return;
+      onCrosshairMove({ clientX: rect.left + ratio * rect.width, clientY: rect.top + rect.height / 2 });
+    }
+
+    function statHtml(label, value) {
+      return '<div class="stat"><span>' + label + '</span><b>' + value + '</b></div>';
+    }
+
+    function renderDetail() {
+      if (!selectedCode) return;
+      var quote = findQuote(selectedCode);
+      if (!quote) return;
+      var idx = -1;
+      for (var i = 0; i < INDICES.length; i++) {
+        if (INDICES[i].code === selectedCode) { idx = i; break; }
+      }
+      var candles = idx >= 0 ? state.candles[idx] || [] : [];
+      var minute = idx >= 0 ? state.minute[idx] || [] : [];
+      var pct = Number.isFinite(quote.pct) ? quote.pct : 0;
+      var accent = colorOf(pct);
+      var tint = tintOf(pct);
+
+      detailName.textContent = quote.label || quote.name || "--";
+      detailCode.textContent = codeLabel(quote.code);
+      detailPrice.textContent = fmtPrice(quote.price);
+      detailDelta.style.setProperty("--accent", accent);
+      detailDelta.style.setProperty("--tint", tint);
+      detailDelta.innerHTML = '<span class="pts">' + fmtPts(quote.change) + '</span><span class="pct">' + fmtPct(pct) + '</span>';
+      detailMode.textContent = mode === "line" ? "分时" : "15M K线";
+      var axis = mode === "line" ? axisLineHtml() : axisCandleHtml();
+      var legend = mode === "line"
+        ? '<div class="chart-legend"><span><i class="legend-dot"></i>价格</span><span><i class="legend-dot avg"></i>均价</span><span><i class="legend-dash"></i>昨收</span></div>'
+        : '';
+      var note = mode === "candle" && candles.length < 4
+        ? '<div class="chart-note">开盘后每 15 分钟生成一根 K 线</div>'
+        : '';
+      detailCanvas.innerHTML = chartFor(quote, candles, minute, true, "d") + legend + note;
+      detailAxis.innerHTML = axis;
+      refreshCrosshair();
+      detailStats.innerHTML =
+        statHtml("今开", fmtPrice(quote.open)) +
+        statHtml("昨收", fmtPrice(quote.previousClose)) +
+        statHtml("最高", fmtPrice(quote.high)) +
+        statHtml("最低", fmtPrice(quote.low)) +
+        statHtml("成交量", fmtVolume(quote.volume)) +
+        statHtml("成交额", fmtAmount(quote.amount)) +
+        statHtml("振幅", fmtPlainPct(quote.amplitude)) +
+        statHtml("时间", fmtQuoteTime(quote.quoteTime));
+    }
+
+    function renderAll() {
+      for (var i = 0; i < INDICES.length; i++) {
+        var quote = findQuote(INDICES[i].code);
+        if (quote) renderCard(quote, state.candles[i] || [], state.minute[i] || []);
+      }
+      if (selectedCode) renderDetail();
+    }
+
+    function syncModeUI() {
+      for (var i = 0; i < modeButtons.length; i++) {
+        var button = modeButtons[i];
+        var active = button.getAttribute("data-mode") === mode;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", active ? "true" : "false");
+      }
+      modeSub.textContent = dateLabel() + " · " + (mode === "line" ? "分时" : "15M");
+      modeHint.textContent = mode === "line" ? "实时分时" : "15 分钟 K 线";
+      if (selectedCode) renderDetail();
+    }
+
+    function setMode(next) {
+      if (next !== "line" && next !== "candle") return;
+      if (mode === next) return;
+      mode = next;
+      try { localStorage.setItem("atoll-astock-mode", mode); } catch (error) {}
+      document.body.classList.add("switching");
+      setTimeout(function () { document.body.classList.remove("switching"); }, 220);
+      syncModeUI();
+      renderAll();
+    }
+
+    function syncScaleUI() {
+      for (var i = 0; i < scaleButtons.length; i++) {
+        var button = scaleButtons[i];
+        var active = button.getAttribute("data-scale") === scale;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", active ? "true" : "false");
+      }
+      document.body.classList.toggle("scale-fit", scale === "fit");
+    }
+
+    function setScale(next) {
+      if (next !== "fixed" && next !== "fit") return;
+      if (scale === next) return;
+      scale = next;
+      try { localStorage.setItem("atoll-astock-scale", scale); } catch (error) {}
+      syncScaleUI();
+      renderAll();
+    }
+
+    function setPhase(phase, updatedAt) {
+      if (phase !== lastPhase) {
+        lastPhase = phase;
+        marketEl.textContent = phase || "—";
+        document.body.classList.toggle("live", phase === "交易中");
+      }
+      if (updatedAt) {
+        var date = new Date(updatedAt);
+        clockEl.textContent = date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+        updatedEl.textContent = "更新于 " + date.toLocaleTimeString("zh-CN", { hour12: false });
+        modeSub.textContent = dateLabel() + " · " + (mode === "line" ? "分时" : "15M");
+      }
+    }
+
+    function apply(data) {
+      state.quotes = Array.isArray(data.quotes) ? data.quotes : [];
+      state.candles = Array.isArray(data.candles) ? data.candles : [];
+      state.minute = Array.isArray(data.minute) ? data.minute : [];
+      state.phase = data.phase || "";
+      state.updatedAt = data.updatedAt || 0;
+      setPhase(state.phase, state.updatedAt);
+      renderAll();
+
+      if (pendingDetail) {
+        if (findQuote(pendingDetail)) openDetail(pendingDetail);
+        pendingDetail = null;
+      }
+      if (debugCrosshair && selectedCode) {
+        requestAnimationFrame(function () { showCrosshairAt(Number(debugCrosshair)); });
+      }
+    }
+
+    function offline() {
+      if (lastPhase !== "离线") {
+        lastPhase = "离线";
+        marketEl.textContent = "离线";
+        document.body.classList.remove("live");
+        updatedEl.textContent = "正在连接…";
+      }
+    }
+
+    function openDetail(code) {
+      selectedCode = code;
+      lastCard = cards[code] ? cards[code].el : null;
+      detail.classList.add("open");
+      detail.setAttribute("aria-hidden", "false");
+      renderDetail();
+      detailCard.focus({ preventScroll: true });
+      detailClose.blur();
+    }
+
+    function closeDetail() {
+      detail.classList.remove("open");
+      detail.setAttribute("aria-hidden", "true");
+      selectedCode = null;
+      hideCrosshair();
+      if (lastCard) lastCard.focus({ preventScroll: true });
+    }
+
+    function poll() {
+      fetch("/data", { cache: "no-store" })
+        .then(function (response) {
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          return response.json();
+        })
+        .then(apply)
+        .catch(offline)
+        .then(function () { setTimeout(poll, 3000); });
+    }
+
+    function boot() {
+      for (var i = 0; i < INDICES.length; i++) makeCard(INDICES[i], i);
+      syncModeUI();
+      syncScaleUI();
+      for (var j = 0; j < modeButtons.length; j++) {
+        modeButtons[j].addEventListener("click", function (event) {
+          setMode(event.currentTarget.getAttribute("data-mode"));
+        });
+      }
+      for (var k = 0; k < scaleButtons.length; k++) {
+        scaleButtons[k].addEventListener("click", function (event) {
+          setScale(event.currentTarget.getAttribute("data-scale"));
+        });
+      }
+      detailClose.addEventListener("click", closeDetail);
+      detail.addEventListener("click", function (event) {
+        if (event.target === detail) closeDetail();
+      });
+      detailCanvas.addEventListener("pointermove", onCrosshairMove);
+      detailCanvas.addEventListener("pointerleave", hideCrosshair);
+      document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") closeDetail();
+        else if (event.key === "1") setMode("line");
+        else if (event.key === "2") setMode("candle");
+      });
+      poll();
+    }
+
+    function reportViewport() {
+      var viewport = window.visualViewport;
+      var query = "/viewport?h=" + window.innerHeight
+        + "&w=" + window.innerWidth
+        + "&vh=" + (viewport ? viewport.height : 0)
+        + "&dpr=" + (window.devicePixelRatio || 1);
+      fetch(query, { cache: "no-store" }).catch(function () {});
+    }
+
+    boot();
+    reportViewport();
+    window.addEventListener("resize", reportViewport);
+  })();
+  </script>
+</body>
+</html>

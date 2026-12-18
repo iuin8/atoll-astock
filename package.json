@@ -1,0 +1,22 @@
+{
+  "name": "atoll-astock",
+  "version": "1.13.0",
+  "private": true,
+  "type": "module",
+  "description": "Atoll 展开态 A股 tab：同花顺式分时/K线，168pt 内容 + 12pt notch padding",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/iuin8/atoll-astock.git"
+  },
+  "homepage": "https://github.com/iuin8/atoll-astock#readme",
+  "bugs": {
+    "url": "https://github.com/iuin8/atoll-astock/issues"
+  },
+  "scripts": {
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
