@@ -1,28 +1,27 @@
 # Roadmap
 
-This is a working release plan, not a promise of dates. Priorities may change after host changes and user feedback.
+This is a working release plan, not a promise of dates.
 
-## v1.13.x — Stable notch geometry (current)
+## v2.0.x — 260pt high-screen terminal (current)
 
-- Keep the 228pt NotchShape request (48 bar + 168 content + 12 bottom padding), 256pt open window and full bottom shadow stable on stock Atoll.
-- Keep compact cards and compact detail stable.
-- Collect feedback on tab height, readability and refresh behavior.
+- Stable 638×260 cards + full-screen detail under Atoll host PR #1009.
+- Collect feedback on readability, density, refresh behavior and keyboard flow.
+- Fix review findings and host regressions found in real use.
 
-## v1.14.0 — Host-independent shell and larger content
+## v2.1 — Host-independent shell and larger content
 
-- Work with Atoll host PR [#1009](https://github.com/Ebullioscopic/Atoll/pull/1009) to enforce the outer NotchShape as a root-level invariant: content is clipped to the shape and the window follows shape + shadow, independent of child content height.
-- Once the host can grow reliably, raise content above 168pt while keeping the full bottom shadow.
-- Keep the current 228/168 fallback for stock Atoll.
+- Work with Atoll host PR #1009 to make the outer NotchShape a root-level invariant (content clipped to shape; window follows shape + shadow).
+- Explore raising content above 260pt or variable detail height once the host can grow reliably within its clamp policy.
 
-## v1.15.0 — Distribution and onboarding
+## v2.2 — Distribution and onboarding
 
 - One-command installer for the Node process and LaunchAgent.
-- Publish a tagged GitHub release with checksums and a short installation guide.
-- Add a troubleshooting section for Atoll extension settings and localhost permissions.
+- Tagged releases with checksums and a short installation guide.
+- Troubleshooting for Atoll extension settings and localhost permissions.
 
 ## Later
 
 - Configurable index slots and ordering.
-- Light/dark accent options that respect macOS appearance.
+- Theme options that respect macOS appearance.
 - English/Chinese UI toggle.
-- Minimal automated checks for the data endpoints and HTML smoke tests.
+- Broader automated visual regression baselines.

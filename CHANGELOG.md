@@ -2,47 +2,32 @@
 
 All notable changes to `atoll-astock` are documented here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] - 2026-12-18
+
+### Changed — 260pt high-screen redesign
+- **Breaking:** removes the 168pt compromise layout and all height media queries. Requires Atoll host PR #1009 for adaptive extension windows; no legacy fallback.
+- Redesigned for the real 638×260 viewport: 32px header, three 198×176 cards with 30px prices and 76px chart blocks, 22px footer.
+- Full-height 638×260 detail layer: 36px price, 552×86 main chart, 552×18 volume, five time ticks, price axis, 4×2 stats, crosshair tooltip.
+- Fixed full-session intraday mapping and K-line 16-slot layout; server `lib/market.js` aggregates 0–15 slots (11:30 → 7, 15:00 → 15).
+- Complete keyboard/focus contract: native card buttons, dialog focus trap/restore, `1/2`, `←/→` index switching, `Esc`, live announcer.
+- Full states: skeleton, trading, lunch break, closed, pre-open/holiday, empty/partial data, offline retention/retry, reduced motion.
+- Requested NotchShape height is now 320pt (`webContent.preferredHeight=260`). Host window follows adaptively (standard shadow 18pt + screen bleed; ~342pt default / 344pt Dynamic Island).
+
+### Added
+- `lib/market.js` pure domain helpers with `node:test` coverage.
+- `docs/DESIGN.md` (Obsidian Tape spec + acceptance checklist), `docs/REVIEW.md` independent review.
+- TDD suite: market/static/server/runtime tests run by `npm test` (Chrome runtime tests skip gracefully if Chrome is unavailable).
+
+### Fixed
+- K-line candle aggregation no longer creates 18 boundary buckets; no legacy 16-slot mismatch.
+- Market text is updated with `textContent`/DOM APIs only; no `innerHTML` market-data writes.
+
 ## [1.13.1] - 2026-12-18
 
 ### Fixed
-
-- Restore the notch bottom shadow: request `tab.preferredHeight = 228` (NotchShape height) instead of 200. Atoll now sizes the open window to 228 + 28 shadow = 256pt, while the 168pt page still fits the 228pt shape (48 tab bar + 168 content + 12 bottom padding).
-- Rounded corners, complete footer and full bottom shadow now coexist.
-
-### Changed
-
-- Document that `tab.preferredHeight` is the NotchShape height, not page content height; keep the host-invariant limitation in the public roadmap.
+- Restored the notch bottom shadow by requesting the correct NotchShape height (`tab.preferredHeight=228`) instead of 200; 168pt page fits 228 shape.
+- Historical note: the 28pt shadow / 256pt window figures in the original v1.13.1 notes were incorrect. Host code uses 18pt standard shadow plus a 4pt/6pt screen adjustment; see v2.0.0's corrected geometry.
 
 ## [1.13.0] - 2026-12-18
 
-### Fixed
-
-- Bottom corners and footer on stock Atoll: content is exactly 168pt (228pt window − ~48pt tab bar − 12pt notch bottom padding). At 180pt the footer fit but the notch's rounded bottom sat 12pt below the window and was clipped square.
-- Compact cards at `max-height: 200px` keep the full sparkline, axis labels and footer inside 168pt.
-- Compact detail at `max-height: 240px`: 74pt chart plus all eight statistics and crosshair.
-
-### Added
-
-- LaunchAgent documentation for keeping the local extension process alive.
-- Public repository metadata and roadmap.
-
-### Known issues
-
-- The notch's bottom shadow is clipped on stock Atoll: the 168pt page consumes the 228pt window, leaving no space for the shadow padding. Host PR [#1009](https://github.com/Ebullioscopic/Atoll/pull/1009) tracks the proper window sizing.
-
-## [1.12.0] - 2026-12-18
-
-- Fit the page to the actual 638pt tab width and measured 180pt viewport; footer and compact details render completely.
-- Earlier height experiments (296/304/320pt) documented during the rounded-corner investigation.
-
-## [1.11.0] - 2026-12-18
-
-- Compact detail layout and 200pt page experiments; native-height research.
-
-## [1.10.0] - 2026-12-18
-
-- 304pt tab/web alignment and host container mask investigation.
-
-## [1.9.0] - 2026-12-18
-
-- 304pt web surface and measured 304pt viewport diagnostics.
+- Initial public preview; rounded corners at 168pt page with known bottom-shadow limitation.

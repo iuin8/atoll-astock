@@ -4,6 +4,8 @@
 import process from "node:process";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
+import { INDICES, marketPhase, isTradingTime, fmtPct, shortName, directionOf, parseMinutePoints, parseQuoteText, buildCandles, minuteLabel } from "./lib/market.js";
+import { createMarketState, dataSnapshot, mergeMinuteData, applyQuotesSuccess, markOffline } from "./lib/state.js";
 
 const WS_URL = "ws://127.0.0.1:9020";
 const BUNDLE_ID = "com.fa.atoll-astock";
@@ -11,12 +13,6 @@ const EXPERIENCE_ID = "a-share-dashboard";
 
 const QUOTE_URL = "https://qt.gtimg.cn/q=sh000001,sh000688,sz399006";
 const MINUTE_URL = "https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=";
-const INDICES = [
-  { code: "sh000001", label: "上证" },
-  { code: "sh000688", label: "科创50" },
-  { code: "sz399006", label: "创业板" },
-];
-
 const POLL_TRADING_MS = 3_000;
 const POLL_IDLE_MS = 300_000;
 const CHART_TRADING_MS = 30_000;
@@ -134,7 +130,7 @@ class RpcClient {
 }
 
 const client = new RpcClient();
-const state = { quotes: null, candles: null, minute: null, updatedAt: 0, phase: "未开盘" };
+const state = createMarketState();
 let dashboardPort = 0;
 let dashboardServer = null;
 let authorized = false;
@@ -148,42 +144,6 @@ let lastErrorAt = 0;
 let stopped = false;
 let busy = false;
 
-const cnTime = new Intl.DateTimeFormat("en-US", {
-  timeZone: "Asia/Shanghai",
-  weekday: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-
-function marketPhase(now = new Date()) {
-  const parts = Object.fromEntries(cnTime.formatToParts(now).map((p) => [p.type, p.value]));
-  if (parts.weekday === "Sat" || parts.weekday === "Sun") return "休市";
-  const minutes = Number(parts.hour) * 60 + Number(parts.minute);
-  if (minutes < 9 * 60 + 15) return "未开盘";
-  if (minutes <= 11 * 60 + 35) return "交易中";
-  if (minutes < 12 * 60 + 55) return "午间休市";
-  if (minutes <= 15 * 60 + 5) return "交易中";
-  return "已收盘";
-}
-
-function isTradingTime(now = new Date()) {
-  return marketPhase(now) === "交易中";
-}
-
-function fmtPct(pct) {
-  if (!Number.isFinite(pct)) return "--";
-  return (pct > 0 ? "+" : "") + pct.toFixed(2) + "%";
-}
-
-function shortName(name, fallback) {
-  return (name || fallback || "").replace(/指数$/, "");
-}
-
-function directionOf(pct) {
-  return pct > 0 ? "up" : pct < 0 ? "down" : "flat";
-}
-
 function notchFont(size, weight) {
   return { size, weight, design: "default", isMonospacedDigit: true };
 }
@@ -194,99 +154,8 @@ async function fetchQuotes() {
     signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
   });
   if (!response.ok) throw new Error("行情接口 HTTP " + response.status);
-
   const text = new TextDecoder("gbk").decode(await response.arrayBuffer());
-  const quotes = new Map();
-
-  for (const line of text.split("\n")) {
-    const match = line.match(/v_(\w+)="([^"]*)"/);
-    if (!match) continue;
-
-    const fields = match[2].split("~");
-    const price = Number(fields[3]);
-    const previousClose = Number(fields[4]);
-    const open = Number(fields[5]);
-    const change = Number(fields[31]);
-    const pct = Number(fields[32]);
-    const high = Number(fields[33]);
-    const low = Number(fields[34]);
-    const volume = Number(fields[36]);
-    const amount = Number(fields[37]);
-    const amplitude = Number(fields[43]);
-
-    quotes.set(match[1], {
-      code: match[1],
-      name: fields[1],
-      price: Number.isFinite(price) && price > 0 ? price : previousClose,
-      previousClose: Number.isFinite(previousClose) ? previousClose : NaN,
-      open: Number.isFinite(open) ? open : NaN,
-      high: Number.isFinite(high) ? high : NaN,
-      low: Number.isFinite(low) ? low : NaN,
-      volume: Number.isFinite(volume) ? volume : NaN,
-      amount: Number.isFinite(amount) ? amount : NaN,
-      amplitude: Number.isFinite(amplitude) ? amplitude : NaN,
-      change: Number.isFinite(change) ? change : NaN,
-      pct: Number.isFinite(pct) ? pct : 0,
-      quoteTime: fields[30] || "",
-    });
-  }
-
-  return INDICES.map((index) => {
-    const quote = quotes.get(index.code);
-    return quote
-      ? { ...quote, label: index.label }
-      : { code: index.code, name: index.label, label: index.label, price: NaN, previousClose: NaN, open: NaN, high: NaN, low: NaN, volume: NaN, amount: NaN, amplitude: NaN, change: NaN, pct: 0, quoteTime: "" };
-  });
-}
-
-function parseMinutePoints(payload, code) {
-  const rows = payload?.data?.[code]?.data?.data;
-  if (!Array.isArray(rows)) return [];
-
-  const points = [];
-  for (const row of rows) {
-    const fields = row.split(" ");
-    if (fields.length < 2) continue;
-    const hhmm = fields[0];
-    const price = Number(fields[1]);
-    const volume = Number(fields[2]);
-    const hour = Number(hhmm.slice(0, 2));
-    const minute = Number(hhmm.slice(2, 4));
-    if (!Number.isFinite(price) || price <= 0) continue;
-    if (!Number.isFinite(hour) || !Number.isFinite(minute)) continue;
-    points.push({ minute: hour * 60 + minute, price, volume: Number.isFinite(volume) ? volume : 0 });
-  }
-  return points;
-}
-
-function buildCandles(points, bucketMinutes = 15) {
-  const buckets = new Map();
-  let previousVolume = 0;
-  for (const point of points) {
-    const volumeDelta = Math.max(0, point.volume - previousVolume);
-    previousVolume = point.volume;
-    const morning = point.minute <= 11 * 60 + 30;
-    const sessionStart = morning ? 9 * 60 + 30 : 13 * 60;
-    const key = (morning ? "m" : "a") + Math.floor((point.minute - sessionStart) / bucketMinutes);
-    let candle = buckets.get(key);
-    if (!candle) {
-      const slot = morning
-        ? Math.max(0, Math.floor((point.minute - (9 * 60 + 30)) / bucketMinutes))
-        : 9 + Math.max(0, Math.floor((point.minute - 13 * 60) / bucketMinutes));
-      candle = { slot, open: point.price, close: point.price, high: point.price, low: point.price, volume: volumeDelta };
-      buckets.set(key, candle);
-    } else {
-      candle.close = point.price;
-      if (point.price > candle.high) candle.high = point.price;
-      if (point.price < candle.low) candle.low = point.price;
-      candle.volume += volumeDelta;
-    }
-  }
-  return Array.from(buckets.values());
-}
-
-function minuteLabel(minute) {
-  return String(Math.floor(minute / 60)).padStart(2, "0") + String(minute % 60).padStart(2, "0");
+  return parseQuoteText(text);
 }
 
 async function fetchMinuteData() {
@@ -299,12 +168,13 @@ async function fetchMinuteData() {
       if (!response.ok) throw new Error("HTTP " + response.status);
       const points = parseMinutePoints(await response.json(), index.code);
       return {
+        ok: true,
         candles: buildCandles(points),
         minute: points.map((point) => [minuteLabel(point.minute), point.price, point.volume]),
       };
     } catch (error) {
       logError(index.label + " 分时接口: " + (error?.message ?? String(error)));
-      return { candles: [], minute: [] };
+      return { ok: false, candles: [], minute: [] };
     }
   }));
 }
@@ -371,38 +241,25 @@ function buildWebTab() {
     tab: {
       title: "A股",
       iconSymbolName: "chart.line.uptrend.xyaxis",
-      // Match Atoll's native open-notch content height. A taller extension tab
-      // does not reliably resize the host window (measured window: 228pt incl.
-      // shadow), so a 304pt surface overflows and its bottom is clipped square.
-      // Ask Atoll for a 228pt notch shape: 48pt tab bar + 168pt page +
-      // 12pt notch bottom padding. The host should size the window to
-      // shape + 28pt shadow padding (256pt), which restores the shadow.
-      preferredHeight: 228,
+      // Requested NotchShape height, not page height. Atoll clamps this to
+      // [base, base + 132] and adds its own shadow/screen adjustment: standard
+      // shadow 18pt + 4pt screen bleed (physical notch) -> ~342pt open window;
+      // Dynamic Island adds 6pt instead of 4pt -> 344pt. Inside the shape:
+      // 48pt tab bar + 260pt page + 12pt bottom padding = 320pt.
+      preferredHeight: 320,
       contentLayout: "contentOnly",
       sections: [],
       allowWebInteraction: true,
       webContent: {
         html,
-        // The 228pt window holds a 48pt tab bar, the content, and the notch's
-        // 12pt bottom padding before the rounded silhouette: 228 - 48 - 12 = 168.
-        // At 180 the footer fit, but the extra 12pt pushed the notch's rounded
-        // bottom below the window, so the visible edge was the window's square cut.
-        preferredHeight: 168,
+        // 320pt shape - 48pt tab bar - 12pt bottom padding = 260pt page.
+        // This is real content height; the shell/window adapts to the shape.
+        preferredHeight: 260,
         isTransparent: true,
         allowLocalhostRequests: true,
         allowRemoteRequests: false,
       },
     },
-  };
-}
-
-function dataSnapshot() {
-  return {
-    phase: marketPhase(),
-    updatedAt: state.updatedAt,
-    quotes: state.quotes || [],
-    candles: state.candles || [],
-    minute: state.minute || [],
   };
 }
 
@@ -416,7 +273,6 @@ function startDashboard() {
         res.writeHead(status, {
           "Content-Type": type,
           "Cache-Control": "no-store",
-          "Access-Control-Allow-Origin": "*",
         });
         res.end(body);
       };
@@ -425,16 +281,16 @@ function startDashboard() {
       const url = new URL(req.url, "http://127.0.0.1");
       const ua = String(req.headers["user-agent"] || "");
       const requestKey = url.pathname + " " + ua;
-      if (!seen.has(requestKey)) {
+      if (seen.size < 32 && url.pathname.length <= 64 && !seen.has(requestKey)) {
         seen.add(requestKey);
         log("面板请求 " + url.pathname + " · " + (ua.slice(0, 48) || "no-ua"));
       }
 
       if (url.pathname === "/data") {
-        return send(200, "application/json; charset=utf-8", JSON.stringify(dataSnapshot()));
+        return send(200, "application/json; charset=utf-8", JSON.stringify(dataSnapshot(state)));
       }
       if (url.pathname === "/viewport") {
-        log("面板视口 " + url.search);
+        log("面板视口 " + url.search.slice(0, 160));
         res.writeHead(204);
         return res.end();
       }
@@ -468,13 +324,12 @@ async function refreshData() {
   if (!state.candles || now - chartAt >= (isTradingTime() ? CHART_TRADING_MS : CHART_IDLE_MS)) {
     chartAt = now;
     const minuteData = await fetchMinuteData();
-    state.candles = minuteData.map((item) => item.candles);
-    state.minute = minuteData.map((item) => item.minute);
+    const merged = mergeMinuteData(state.candles, state.minute, minuteData, INDICES.length);
+    state.candles = merged.candles;
+    state.minute = merged.minute;
   }
 
-  state.quotes = quotes;
-  state.updatedAt = now;
-  state.phase = marketPhase();
+  applyQuotesSuccess(state, quotes, now, marketPhase());
   lastFetch = now;
 }
 
@@ -539,7 +394,14 @@ async function loop() {
   busy = true;
   try {
     const due = !state.quotes || isTradingTime() || Date.now() - lastFetch >= POLL_IDLE_MS;
-    if (due) await refreshData();
+    if (due) {
+      try {
+        await refreshData();
+      } catch (error) {
+        markOffline(state, error);
+        throw error;
+      }
+    }
     await ensureTab();
 
     if (state.quotes && Date.now() - lastLog >= 60_000) {

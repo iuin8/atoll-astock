@@ -5,1259 +5,1994 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>A股 · 实时</title>
+<link rel="icon" href="data:,">
 <style>
   :root {
-    --text: #f5f5f7;
-    --muted: rgba(235, 235, 245, .54);
-    --faint: rgba(235, 235, 245, .32);
-    --stroke: rgba(255, 255, 255, .09);
-    --up: #ff453a;
-    --down: #30d158;
-    --flat: #8e8e93;
+    color-scheme: dark;
+    --bg-0: #05080d;
+    --bg-1: #090f18;
+    --bg-2: #101a28;
+    --surface-solid: #111b29;
+    --surface-card: radial-gradient(120% 100% at 15% 0%, var(--trend-glow, rgba(255,255,255,.05)), transparent 62%), linear-gradient(180deg, rgba(25,39,58,.86), rgba(12,21,34,.94));
+    --surface-raised: rgba(10,17,28,.96);
+    --overlay: radial-gradient(90% 70% at 82% -10%, rgba(74,104,144,.20), transparent 65%), linear-gradient(180deg, rgba(10,17,28,.985), rgba(5,9,15,.995));
+    --stage-bg: radial-gradient(120% 90% at 50% -25%, rgba(74,104,144,.18), transparent 60%), linear-gradient(180deg, rgba(14,22,34,.96), rgba(5,9,15,.98));
+    --stroke-1: rgba(196,216,242,.13);
+    --stroke-2: rgba(196,216,242,.26);
+    --stroke-inset: rgba(255,255,255,.08);
+    --text-1: #f5f7fa;
+    --text-2: #b7c2d2;
+    --text-3: #8d9bb0;
+    --text-disabled: #66758a;
+    --up: #ff656a;
+    --up-bg: rgba(255,101,106,.14);
+    --up-border: rgba(255,101,106,.30);
+    --up-glow: rgba(255,101,106,.10);
+    --down: #3bd483;
+    --down-bg: rgba(59,212,131,.13);
+    --down-border: rgba(59,212,131,.28);
+    --down-glow: rgba(59,212,131,.08);
+    --flat: #a6b2c3;
+    --flat-bg: rgba(166,178,195,.12);
+    --flat-border: rgba(166,178,195,.24);
+    --avg: #ffd166;
+    --price-line: #f5f7fa;
+    --area: rgba(138,180,232,.12);
+    --accent: #ffc857;
+    --accent-bg: rgba(255,200,87,.16);
+    --accent-border: rgba(255,200,87,.36);
+    --accent-ink: #fff2d6;
+    --focus: #f2f6ff;
+    --grid-line: rgba(196,216,242,.08);
+    --baseline: rgba(196,216,242,.42);
+    --shadow-card: 0 6px 18px rgba(0,0,0,.22), inset 0 1px 0 var(--stroke-inset);
+    --shadow-raised: 0 10px 26px rgba(0,0,0,.44), inset 0 1px 0 rgba(255,255,255,.08);
+    --dur-press: 80ms;
+    --dur-fast: 120ms;
+    --dur-base: 160ms;
+    --dur-panel: 180ms;
+    --dur-pulse: 2400ms;
+    --dur-skeleton: 1400ms;
+    --ease-out: cubic-bezier(.2,.8,.2,1);
   }
+
   * { box-sizing: border-box; }
-  html, body {
-    height: 100%;
-    margin: 0;
-    background: transparent;
-    overflow: hidden;
-  }
+  [hidden] { display: none !important; }
+  html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; }
+  html.preview, body.preview { background-color: var(--bg-0); }
   body {
-    padding: 0;
-    color: var(--text);
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Helvetica Neue", sans-serif;
+    color: var(--text-1);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif;
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum" 1;
     -webkit-font-smoothing: antialiased;
-    font-variant-numeric: tabular-nums;
+    text-rendering: optimizeLegibility;
+    -webkit-user-select: none;
     user-select: none;
   }
-  button { font: inherit; }
+  button {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    cursor: pointer;
+    -webkit-appearance: none;
+    appearance: none;
+    text-align: inherit;
+    touch-action: manipulation;
+  }
+  button:disabled { cursor: default; }
+  button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  h1, h2, dl, dt, dd { margin: 0; padding: 0; }
+  svg { display: block; }
+
+  /* Stage + shell (638 x 260 page viewport) */
   .stage {
     position: absolute;
     inset: 0;
     border-radius: 22px;
-    border: 1px solid rgba(255, 255, 255, .06);
-    background: linear-gradient(180deg, rgba(20, 20, 24, .82), rgba(8, 8, 10, .94));
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .035), 0 12px 32px rgba(0, 0, 0, .22);
     overflow: hidden;
+    background-color: var(--bg-1);
+    background-image: var(--stage-bg);
+    box-shadow: inset 0 1px 0 var(--stroke-inset), inset 0 0 0 1px var(--stroke-1);
+    -webkit-backdrop-filter: blur(18px) saturate(125%);
+    backdrop-filter: blur(18px) saturate(125%);
   }
   .shell {
+    box-sizing: border-box;
+    width: 100%;
     height: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 10px 12px 8px;
+    max-width: 760px;
+    margin-left: auto;
+    margin-right: auto;
+    padding: 8px 12px 10px;
+    display: grid;
+    grid-template-rows: 32px minmax(0, 1fr) 22px;
+    row-gap: 6px;
   }
 
-  /* top */
-  .top {
-    height: 22px;
-    flex: 0 0 auto;
+  /* Top bar */
+  .topbar {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 8px;
+    height: 32px;
+    min-width: 0;
   }
-  .brand { display: flex; align-items: center; gap: 6px; }
-  .brand .dot {
-    width: 6px; height: 6px; border-radius: 50%;
-    background: var(--flat);
-    box-shadow: 0 0 0 3px rgba(255, 255, 255, .04);
-  }
-  body.live .brand .dot {
-    background: var(--up);
-    box-shadow: 0 0 10px rgba(255, 69, 58, .8);
-    animation: pulse 2.6s ease-in-out infinite;
-  }
-  .brand .name { font-size: 12px; font-weight: 650; letter-spacing: .01em; }
-  .brand .sub { font-size: 9px; font-weight: 550; letter-spacing: .09em; color: var(--faint); }
-
+  .brand { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 0 auto; }
+  .brand-mark { width: 24px; height: 24px; flex: 0 0 auto; }
+  .brand h1 { font-size: 15px; line-height: 20px; font-weight: 700; color: var(--text-1); white-space: nowrap; }
+  .mode-sub { margin-left: 2px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .controls { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; min-width: 0; }
   .seg {
-    margin-left: auto;
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: 2px;
-    padding: 2px;
-    border: 1px solid rgba(255, 255, 255, .07);
-    border-radius: 7px;
-    background: rgba(255, 255, 255, .045);
-  }
-  .seg button {
-    appearance: none;
-    border: 0;
-    background: transparent;
-    color: var(--faint);
-    padding: 2px 8px;
-    border-radius: 5px;
-    font-size: 9px;
-    font-weight: 600;
-    letter-spacing: .01em;
-    cursor: pointer;
-    transition: color .16s ease, background .16s ease;
-  }
-  .seg button:hover { color: var(--muted); }
-  .seg button.active {
-    color: var(--text);
-    background: rgba(255, 255, 255, .14);
-    box-shadow: 0 1px 2px rgba(0, 0, 0, .2);
-  }
-  .seg button:focus-visible { outline: 1px solid rgba(255, 255, 255, .4); }
-  .seg.scale { margin-left: 6px; }
-  .seg.scale button { padding: 2px 6px; font-size: 8.5px; }
-
-  .status {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 10px;
-    color: var(--muted);
-    margin-left: 8px;
-  }
-  .pill {
-    padding: 2px 7px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, .06);
-    border: 1px solid rgba(255, 255, 255, .07);
-    font-weight: 600;
-    color: var(--muted);
-    transition: color .2s ease, background .2s ease, border-color .2s ease;
-  }
-  body.live .pill {
-    color: #ffb4ae;
-    background: rgba(255, 69, 58, .10);
-    border-color: rgba(255, 69, 58, .18);
-  }
-
-  /* cards */
-  .grid {
-    flex: 1;
-    min-height: 0;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-  }
-  .card {
-    position: relative;
-    overflow: hidden;
-    min-width: 0;
-    border-radius: 14px;
-    border: 1px solid var(--stroke);
-    background:
-      radial-gradient(130% 85% at 50% -20%, var(--haze, rgba(255, 255, 255, .05)), transparent 70%),
-      linear-gradient(180deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, .025));
-    padding: 9px 10px 7px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    cursor: pointer;
-    transition: border-color .18s ease, transform .18s ease, background .18s ease;
-  }
-  .card:before {
-    content: "";
-    position: absolute;
-    left: 12px; right: 12px; top: 0; height: 1px;
-    background: linear-gradient(90deg, transparent, var(--accent, rgba(255, 255, 255, .3)), transparent);
-    opacity: .55;
-  }
-  .card:hover { transform: translateY(-1px); border-color: rgba(255, 255, 255, .2); }
-  .card:active { transform: translateY(0) scale(.997); }
-  .card:focus-visible { outline: 1px solid rgba(255, 255, 255, .38); outline-offset: 2px; }
-  .head { display: flex; align-items: center; gap: 5px; min-width: 0; }
-  .name { font-size: 11px; font-weight: 650; color: rgba(255, 255, 255, .92); white-space: nowrap; }
-  .code { font-size: 8px; letter-spacing: .06em; color: var(--faint); white-space: nowrap; }
-  .tf {
-    margin-left: auto;
-    padding: 1px 3px;
-    border: 1px solid rgba(255, 255, 255, .07);
-    border-radius: 4px;
-    font-size: 7.5px;
-    font-weight: 600;
-    letter-spacing: .06em;
-    color: var(--faint);
-  }
-  .price { font-size: 22px; font-weight: 700; letter-spacing: -.03em; line-height: 1.05; color: var(--text); }
-  .delta {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    font-size: 9.5px;
-    font-weight: 600;
-    color: var(--accent, var(--muted));
-  }
-  .pct { padding: 1px 5px; border-radius: 5px; background: var(--tint, rgba(255, 255, 255, .06)); }
-  .spark { flex: 1; min-height: 42px; margin-top: 2px; display: flex; flex-direction: column; }
-  .spark-chart { flex: 1; min-height: 0; position: relative; }
-  .spark-chart svg { display: block; width: 100%; height: 100%; overflow: visible; transition: opacity .18s ease; }
-  body.switching .spark-chart svg { opacity: .35; }
-  .spark-axis {
+    height: 28px;
+    padding: 0 2px;
+    border: 1px solid var(--stroke-1);
+    border-radius: 9px;
+    background-color: rgba(255,255,255,.04);
     flex: 0 0 auto;
-    height: 8px;
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-end;
-    padding: 0 1px;
-    font-size: 6.5px;
-    color: rgba(235, 235, 245, .27);
   }
-  body.scale-fit .spark-axis { display: none; }
-  .empty {
-    height: 100%;
-    display: flex;
+  .seg-btn {
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 8px;
-    color: var(--faint);
-  }
-
-  /* footer */
-  .foot {
-    height: 12px;
-    flex: 0 0 auto;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    font-size: 8.5px;
-    color: rgba(235, 235, 245, .32);
-  }
-  .foot .fdot { width: 3px; height: 3px; border-radius: 50%; background: rgba(235, 235, 245, .25); }
-  .sep { color: rgba(235, 235, 245, .18); }
-  .note { margin-left: auto; color: rgba(235, 235, 245, .26); }
-
-  @media (max-height: 200px) {
-    .card { padding: 7px 9px 5px; gap: 2px; }
-    .price { font-size: 19px; }
-    .delta { font-size: 8.5px; }
-    .spark { min-height: 30px; margin-top: 0; }
-    .spark-axis { height: 6px; font-size: 6px; }
-  }
-
-  /* detail overlay */
-  .detail {
-    position: fixed;
-    inset: 0;
-    z-index: 10;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 12px;
-    background: rgba(0, 0, 0, .48);
-    -webkit-backdrop-filter: blur(14px) saturate(120%);
-    backdrop-filter: blur(14px) saturate(120%);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity .2s ease;
-  }
-  .detail.open { opacity: 1; pointer-events: auto; }
-  .detail-card {
-    width: min(660px, 100%);
-    max-height: 100%;
-    padding: 10px 12px 12px;
-    border-radius: 16px;
-    border: 1px solid rgba(255, 255, 255, .12);
-    background: rgba(18, 18, 22, .94);
-    box-shadow: 0 24px 70px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .06);
-    transform: translateY(6px) scale(.985);
-    transition: transform .2s ease;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .detail-card:focus { outline: none; }
-  .detail.open .detail-card { transform: none; }
-  .detail-head { display: flex; align-items: center; gap: 10px; padding: 2px 2px 6px; }
-  .detail-title { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-  .detail-name { font-size: 14px; font-weight: 700; }
-  .detail-code { font-size: 8px; letter-spacing: .06em; color: var(--faint); }
-  .detail-quote { margin-left: auto; display: flex; align-items: baseline; gap: 8px; }
-  .detail-price { font-size: 24px; font-weight: 700; letter-spacing: -.03em; }
-  .detail-delta { display: flex; align-items: baseline; gap: 4px; font-size: 10px; font-weight: 600; color: var(--accent, var(--muted)); }
-  .detail-delta .pct { background: var(--tint, rgba(255, 255, 255, .06)); }
-  .detail-mode {
-    padding: 2px 6px;
-    border: 1px solid rgba(255, 255, 255, .08);
-    border-radius: 5px;
-    font-size: 8px;
-    font-weight: 600;
-    color: var(--muted);
-    letter-spacing: .04em;
-  }
-  .detail-close {
-    width: 22px; height: 22px;
-    border: 1px solid rgba(255, 255, 255, .08);
-    border-radius: 50%;
-    background: rgba(255, 255, 255, .05);
-    color: var(--muted);
-    font-size: 14px;
-    line-height: 1;
-    cursor: pointer;
-    display: flex; align-items: center; justify-content: center;
-  }
-  .detail-close:hover { color: var(--text); background: rgba(255, 255, 255, .1); }
-  .detail-close:focus, .detail-close:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, .14); }
-  .detail-chart { height: 154px; display: flex; flex-direction: column; min-height: 0; position: relative; }
-  .detail-canvas { flex: 1; min-height: 0; position: relative; }
-  .chart-legend {
-    position: absolute;
-    top: 0;
-    left: 2px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 7.5px;
-    color: rgba(235, 235, 245, .34);
-    pointer-events: none;
-  }
-  .chart-legend span { display: flex; align-items: center; gap: 4px; }
-  .legend-dot { width: 4px; height: 4px; border-radius: 50%; background: #f5f5f7; }
-  .legend-dot.avg { background: #ffd60a; }
-  .legend-dash { width: 8px; height: 0; border-top: 1px dashed rgba(235, 235, 245, .35); }
-  .chart-note {
-    position: absolute;
-    left: 0; right: 0; top: 50%;
-    transform: translateY(-50%);
-    text-align: center;
-    font-size: 8.5px;
-    color: rgba(235, 235, 245, .3);
-    pointer-events: none;
-  }
-  .detail-canvas svg { display: block; width: 100%; height: 100%; overflow: visible; }
-  .crosshair-layer {
-    position: absolute;
-    left: 0; right: 0; top: 0; bottom: 12px;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity .12s ease;
-  }
-  .crosshair-layer.visible { opacity: 1; }
-  .crosshair-line {
-    position: absolute;
-    top: 0; bottom: 0;
-    width: 1px;
-    background: rgba(255, 255, 255, .26);
-  }
-  .crosshair-dot {
-    position: absolute;
-    width: 5px; height: 5px;
-    margin: -2.5px 0 0 -2.5px;
-    border-radius: 50%;
-    background: #f5f5f7;
-    box-shadow: 0 0 0 2px rgba(0, 0, 0, .45);
-  }
-  .crosshair-tip {
-    position: absolute;
-    display: none;
-    padding: 4px 6px;
-    border: 1px solid rgba(255, 255, 255, .12);
+    height: 26px;
+    min-width: 40px;
+    padding: 0 9px;
+    border: 1px solid transparent;
     border-radius: 6px;
-    background: rgba(18, 18, 22, .96);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
-    color: #f5f5f7;
-    font-size: 8px;
-    line-height: 1.45;
+    background-color: transparent;
+    color: var(--text-2);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 600;
+    white-space: nowrap;
+    flex: 0 0 auto;
+    transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease, color var(--dur-fast) ease, transform var(--dur-press) ease;
+  }
+  .seg-btn:active { transform: scale(.97); }
+  .seg-btn[aria-pressed="true"] { background-color: var(--accent-bg); border-color: var(--accent-border); color: var(--accent-ink); }
+  .status { display: flex; align-items: center; gap: 6px; margin-left: 2px; flex: 0 0 auto; }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 9px;
+    border: 1px solid var(--stroke-1);
+    border-radius: 999px;
+    background-color: rgba(255,255,255,.05);
+    color: var(--text-2);
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 600;
     white-space: nowrap;
   }
-  .crosshair-layer.visible .crosshair-tip { display: block; }
-  .axis {
-    height: 12px;
+  .pill.live { background-color: var(--accent-bg); border-color: var(--accent-border); color: var(--text-1); }
+  .status-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background-color: var(--flat); flex: 0 0 auto; }
+  .pill.live .status-dot { background-color: var(--accent); animation: status-pulse var(--dur-pulse) ease-in-out infinite; }
+  .clock { min-width: 36px; text-align: right; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  /* Cards */
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: stretch; min-width: 0; }
+  .card {
+    position: relative;
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    height: 176px;
+    min-width: 0;
+    padding: 10px 12px 11px;
+    border: 1px solid var(--stroke-1);
+    border-radius: 14px;
+    overflow: hidden;
+    text-align: left;
+    background-color: var(--surface-solid);
+    background-image: var(--surface-card);
+    box-shadow: var(--shadow-card);
+    transition: transform var(--dur-base) var(--ease-out), border-color var(--dur-base) ease, box-shadow var(--dur-base) ease;
+    --dir: var(--text-3);
+    --dir-bg: rgba(255,255,255,.05);
+    --dir-border: var(--stroke-1);
+    --trend-glow: rgba(255,255,255,.04);
+  }
+  .card::before {
+    content: "";
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    top: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--dir) 30%, var(--dir) 70%, transparent);
+    opacity: .55;
+    pointer-events: none;
+  }
+  .card.dir-none::before { opacity: 0; }
+  .card:not(:disabled):active { transform: translateY(0) scale(.995); transition-duration: var(--dur-press); }
+  .card:disabled { cursor: default; }
+  .card-skeleton, .card-body { display: flex; flex-direction: column; width: 100%; height: 153px; }
+  .card-head { display: flex; align-items: center; gap: 6px; height: 18px; min-width: 0; }
+  .card-name { font-size: 14px; line-height: 18px; font-weight: 600; color: var(--text-1); white-space: nowrap; }
+  .card-code { font-size: 10px; line-height: 14px; font-weight: 500; color: var(--text-3); letter-spacing: .04em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .card-badge {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    height: 16px;
+    padding: 0 6px;
+    border: 1px solid var(--stroke-1);
+    border-radius: 5px;
+    background-color: rgba(255,255,255,.05);
+    color: var(--text-2);
+    font-size: 10px;
+    line-height: 14px;
+    font-weight: 600;
+    white-space: nowrap;
     flex: 0 0 auto;
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-end;
-    padding: 0 2px;
-    font-size: 7.5px;
-    color: rgba(235, 235, 245, .3);
   }
-  .detail-stats {
+  .card-price { display: block; height: 33px; margin-top: 3px; font-size: 30px; line-height: 33px; font-weight: 700; letter-spacing: -.025em; color: var(--dir); white-space: nowrap; font-variant-numeric: tabular-nums lining-nums; }
+  .card-delta { display: flex; align-items: center; gap: 6px; height: 18px; font-size: 12px; line-height: 18px; font-weight: 600; white-space: nowrap; }
+  .card-delta .pts { color: var(--dir); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .pct-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 18px;
+    padding: 0 6px;
+    border: 1px solid var(--dir-border);
+    border-radius: 5px;
+    background-color: var(--dir-bg);
+    color: var(--dir);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 600;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .spark { display: flex; flex-direction: column; gap: 2px; height: 76px; margin-top: 5px; min-width: 0; }
+  .spark-plot { position: relative; display: block; width: 100%; height: 48px; }
+  .spark-svg { display: block; width: 100%; height: 48px; overflow: visible; }
+  .spark-vol { display: block; width: 100%; height: 12px; }
+  .spark-axis { position: relative; display: block; height: 12px; font-size: 10px; line-height: 12px; font-weight: 500; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .axis-tick { position: absolute; top: 0; }
+  .ca-0 { left: 0; }
+  .ca-1 { left: 50%; transform: translateX(-50%); }
+  .ca-2 { right: 0; }
+  .spark-empty { position: absolute; left: 0; right: 0; top: 0; height: 48px; display: flex; align-items: center; justify-content: center; font-size: 10px; line-height: 14px; font-weight: 500; color: var(--text-3); text-align: center; white-space: nowrap; pointer-events: none; }
+
+  /* Skeleton */
+  .sk {
+    display: inline-block;
+    border-radius: 4px;
+    background-image: linear-gradient(100deg, rgba(255,255,255,.04) 20%, rgba(255,255,255,.09) 40%, rgba(255,255,255,.04) 60%);
+    background-size: 200% 100%;
+    background-repeat: repeat;
+    animation: shimmer var(--dur-skeleton) linear infinite;
+  }
+  .sk-row { display: flex; align-items: center; gap: 6px; height: 18px; }
+  .sk-name { width: 56px; height: 12px; }
+  .sk-code { width: 48px; height: 13px; }
+  .sk-badge { width: 30px; height: 16px; margin-left: auto; }
+  .sk-price-row { display: flex; align-items: center; height: 33px; margin-top: 3px; }
+  .sk-price { width: 124px; height: 28px; border-radius: 6px; }
+  .sk-delta-row { display: flex; align-items: center; height: 18px; }
+  .sk-delta { width: 86px; height: 14px; }
+  .sk-chart { position: relative; display: block; width: 100%; height: 76px; margin-top: 5px; border-radius: 8px; overflow: hidden; }
+  .sk-baseline { position: absolute; left: 0; right: 0; top: 40%; height: 1px; background-color: rgba(196,216,242,.42); }
+  .sk-axis { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; font-size: 10px; line-height: 12px; font-weight: 500; color: var(--text-3); white-space: nowrap; }
+  .sk-axis span { position: absolute; top: 0; }
+  .sa-0 { left: 0; }
+  .sa-1 { left: 50%; transform: translateX(-50%); }
+  .sa-2 { right: 0; }
+
+  /* Footer */
+  .foot { display: flex; align-items: center; gap: 6px; height: 22px; min-width: 0; overflow: hidden; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--text-3); white-space: nowrap; }
+  .foot-dot { display: inline-block; width: 4px; height: 4px; border-radius: 50%; background-color: var(--text-3); flex: 0 0 auto; }
+  .foot .sep { color: var(--text-3); flex: 0 0 auto; }
+  .foot-right { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+  .shortcut { font-size: 10px; line-height: 14px; font-weight: 500; color: var(--text-3); white-space: nowrap; }
+
+  /* Full-screen detail layer */
+  .detail {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    border-radius: inherit;
+    overflow: hidden;
+    background-color: #0a111c;
+    background-image: var(--overlay);
+    -webkit-backdrop-filter: blur(20px) saturate(115%);
+    backdrop-filter: blur(20px) saturate(115%);
+    color: var(--text-1);
+    animation: detail-in var(--dur-panel) var(--ease-out) both;
+  }
+  .detail:focus { outline: none; }
+  .detail-shell {
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    max-width: 760px;
+    margin-left: auto;
+    margin-right: auto;
+    padding: 10px 14px 8px;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 4px;
-    margin-top: 2px;
+    grid-template-rows: 50px 136px 44px;
+    row-gap: 6px;
   }
-  .stat {
-    padding: 5px 7px;
-    border: 1px solid rgba(255, 255, 255, .06);
+  .detail-head { display: flex; align-items: center; gap: 8px; height: 50px; min-width: 0; }
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    flex: 0 0 auto;
+    border: 1px solid transparent;
     border-radius: 8px;
-    background: rgba(255, 255, 255, .035);
+    background-color: transparent;
+    color: var(--text-2);
+    transition: background-color var(--dur-base) ease, border-color var(--dur-base) ease, color var(--dur-base) ease, transform var(--dur-press) ease;
+  }
+  .icon-btn:active { transform: scale(.95); }
+  .detail-title { display: flex; flex-direction: column; justify-content: center; min-width: 0; flex: 0 0 auto; }
+  .detail-title h2 { font-size: 16px; line-height: 20px; font-weight: 700; color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0; }
+  .detail-code { font-size: 10px; line-height: 14px; font-weight: 500; color: var(--text-3); letter-spacing: .04em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .detail-sep { width: 1px; height: 24px; background-color: var(--stroke-1); flex: 0 0 auto; }
+  .detail-quote {
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    justify-content: center;
+    align-items: flex-start;
+    height: 50px;
+    flex: 0 0 auto;
+    --dir: var(--text-3);
+    --dir-bg: rgba(255,255,255,.05);
+    --dir-border: var(--stroke-1);
+    --trend-glow: rgba(255,255,255,.04);
   }
-  .stat span { font-size: 7.5px; color: var(--faint); }
-  .stat b { font-size: 10.5px; font-weight: 600; color: rgba(255, 255, 255, .9); }
+  .detail-price { display: block; height: 36px; font-size: 36px; line-height: 36px; font-weight: 700; letter-spacing: -.025em; color: var(--dir); white-space: nowrap; font-variant-numeric: tabular-nums lining-nums; }
+  .detail-delta { display: flex; align-items: center; gap: 6px; height: 14px; font-size: 12px; line-height: 14px; font-weight: 600; white-space: nowrap; }
+  .detail-delta .pts { color: var(--dir); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .detail-delta .pct-chip { height: 14px; padding: 0 5px; border-radius: 4px; font-size: 12px; line-height: 12px; }
 
-  /* Compact notch height: keep the detail readable inside 200pt. */
-  @media (max-height: 240px) {
-    .detail { padding: 6px; }
-    .detail-card { padding: 6px 8px 7px; }
-    .detail-head { padding: 0 0 3px; gap: 6px; }
-    .detail-name { font-size: 12px; }
-    .detail-code { font-size: 7px; }
-    .detail-price { font-size: 18px; }
-    .detail-delta { font-size: 8px; }
-    .detail-mode { padding: 1px 5px; font-size: 8px; }
-    .detail-close { width: 16px; height: 16px; }
-    .detail-chart { height: 74px; }
-    .chart-legend { font-size: 6.5px; gap: 6px; top: 1px; }
-    .axis { height: 9px; font-size: 6.5px; }
-    .crosshair-tip { padding: 2px 4px; font-size: 7px; }
-    .detail-stats { gap: 2px; margin-top: 0; }
-    .stat { padding: 2px 4px; border-radius: 5px; }
-    .stat span { font-size: 6.5px; }
-    .stat b { font-size: 8.5px; }
+  /* Direction tokens */
+  .dir-up { --dir: var(--up); --dir-bg: var(--up-bg); --dir-border: var(--up-border); --trend-glow: var(--up-glow); }
+  .dir-down { --dir: var(--down); --dir-bg: var(--down-bg); --dir-border: var(--down-border); --trend-glow: var(--down-glow); }
+  .dir-flat { --dir: var(--flat); --dir-bg: var(--flat-bg); --dir-border: var(--flat-border); --trend-glow: rgba(255,255,255,.05); }
+  .dir-none { --dir: var(--text-3); --dir-bg: rgba(255,255,255,.05); --dir-border: var(--stroke-1); --trend-glow: rgba(255,255,255,.04); }
+
+  .detail-spacer { flex: 1 1 auto; min-width: 0; }
+
+  /* Detail chart area (610 x 136) */
+  .detail-chart {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 46px;
+    column-gap: 12px;
+    grid-template-rows: 14px 2px 86px 2px 18px 14px;
+    height: 136px;
+    min-width: 0;
+  }
+  .chart-legend { grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: 12px; height: 14px; min-width: 0; overflow: hidden; font-size: 11px; line-height: 14px; font-weight: 500; color: var(--text-2); white-space: nowrap; }
+  .legend-group { display: inline-flex; align-items: center; gap: 12px; height: 14px; }
+  .legend-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .legend-title { color: var(--text-2); }
+  .legend-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto; }
+  .dot-price { background-color: var(--price-line); }
+  .dot-avg { background-color: var(--avg); }
+  .legend-dash { display: inline-block; width: 8px; height: 0; border-top: 1px dashed var(--baseline); flex: 0 0 auto; }
+  .legend-swatch { display: inline-block; width: 6px; height: 6px; border-radius: 1px; flex: 0 0 auto; }
+  .swatch-up { background-color: var(--up); }
+  .swatch-down { background-color: var(--down); }
+  .plot-stack { grid-column: 1; grid-row: 3 / 6; position: relative; display: grid; grid-template-rows: 86px 2px 18px; height: 106px; width: 100%; min-width: 0; }
+  .plot-area { position: relative; grid-row: 1; width: 100%; height: 86px; min-width: 0; }
+  .plot-svg { display: block; width: 100%; height: 86px; overflow: visible; }
+  .stack-gap { grid-row: 2; display: block; height: 2px; }
+  .vol-svg { display: block; grid-row: 3; width: 100%; height: 18px; }
+  .empty-overlay { position: absolute; left: 0; right: 0; top: 0; height: 86px; display: flex; align-items: center; justify-content: center; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--text-3); text-align: center; white-space: nowrap; pointer-events: none; }
+  .price-axis { grid-column: 2; grid-row: 3; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; width: 46px; height: 86px; font-size: 10px; line-height: 14px; font-weight: 500; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .price-axis span { display: block; }
+  .vol-label { grid-column: 2; grid-row: 5; display: flex; align-items: center; justify-content: flex-end; height: 18px; font-size: 10px; line-height: 14px; font-weight: 500; color: var(--text-3); white-space: nowrap; }
+  .time-axis { grid-column: 1; grid-row: 6; position: relative; height: 14px; font-size: 10px; line-height: 14px; font-weight: 500; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .time-axis .tick { position: absolute; top: 0; }
+  .tick-0 { left: 0; }
+  .tick-25 { left: 25%; transform: translateX(-50%); }
+  .tick-50 { left: 50%; transform: translateX(-50%); }
+  .tick-75 { left: 75%; transform: translateX(-50%); }
+  .tick-100 { right: 0; }
+
+  .crosshair-layer { position: absolute; inset: 0; pointer-events: none; }
+  .crosshair-v { position: absolute; top: 0; bottom: 0; width: 1px; background-color: rgba(245,247,250,.55); }
+  .crosshair-h { position: absolute; left: 0; right: 0; height: 1px; background-color: rgba(245,247,250,.55); }
+  .crosshair-dot { position: absolute; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border: 1px solid #0a111c; border-radius: 50%; background-color: var(--price-line); box-sizing: border-box; }
+  .crosshair-tip {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: block;
+    padding: 6px 8px;
+    max-width: 240px;
+    border: 1px solid var(--stroke-2);
+    border-radius: 8px;
+    background-color: var(--surface-raised);
+    box-shadow: var(--shadow-raised);
+    color: var(--text-2);
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 500;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  .tip-line { display: block; white-space: nowrap; }
+  .tip-time { color: var(--text-1); font-weight: 700; }
+  .tip-price { color: var(--dir); font-weight: 600; }
+  .tip-pct { color: var(--dir); font-weight: 600; }
+  .tip-plain { color: var(--text-2); }
+  .tip-sub { color: var(--text-2); }
+  .tip-label { color: var(--text-3); }
+  .tip-val { color: var(--text-1); font-weight: 600; }
+
+  /* Stats band (610 x 44) */
+  .detail-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 6px; row-gap: 4px; height: 44px; min-width: 0; margin: 0; padding: 0; }
+  .stat { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 20px; min-width: 0; padding: 0 8px; border: 1px solid var(--stroke-1); border-radius: 6px; background-color: rgba(255,255,255,.035); overflow: hidden; }
+  .stat dt { flex: 0 0 auto; font-size: 10px; line-height: 14px; font-weight: 500; color: var(--text-3); white-space: nowrap; }
+  .stat dd { flex: 0 0 auto; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-1); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+  @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+  @keyframes status-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+  @keyframes detail-in { from { opacity: 0; } to { opacity: 1; } }
+
+  @media (hover: hover) {
+    .card:not(:disabled):hover { transform: translateY(-1px); border-color: var(--stroke-2); box-shadow: var(--shadow-raised); }
+    .seg-btn:hover { color: var(--text-1); background-color: rgba(255,255,255,.06); }
+    .seg-btn[aria-pressed="true"]:hover { background-color: var(--accent-bg); color: var(--accent-ink); }
+    .icon-btn:hover { background-color: rgba(255,255,255,.06); border-color: var(--stroke-1); color: var(--text-1); }
   }
 
-  @keyframes pulse {
-    0%, 100% { opacity: 1; transform: scale(1); }
-    50% { opacity: .55; transform: scale(.86); }
-  }
   @media (prefers-reduced-motion: reduce) {
-    .brand .dot { animation: none; }
-    .card, .spark svg, .detail, .detail-card, .seg button { transition: none; }
+    .card, .seg-btn, .icon-btn, .detail, .status-dot, .pill.live .status-dot, .sk { animation: none !important; transition: none !important; }
+    .card:not(:disabled):hover, .card:not(:disabled):active, .seg-btn:active, .icon-btn:active { transform: none !important; }
   }
 </style>
 </head>
 <body>
   <div class="stage">
-  <div class="shell">
-    <header class="top">
-      <div class="brand">
-        <span class="dot"></span>
-        <span class="name">A股</span>
-        <span class="sub" id="modeSub">CN · 分时</span>
-      </div>
-      <div class="seg mode" role="tablist" aria-label="图表模式">
-        <button type="button" data-mode="line" class="active" aria-pressed="true">分时</button>
-        <button type="button" data-mode="candle" aria-pressed="false">K线</button>
-      </div>
-      <div class="seg scale" role="group" aria-label="卡片时间轴">
-        <button type="button" data-scale="fixed" class="active" aria-pressed="true">全天</button>
-        <button type="button" data-scale="fit" aria-pressed="false">自适应</button>
-      </div>
-      <div class="status">
-        <span class="pill" id="market" aria-live="polite">加载中</span>
-        <span id="clock">--:--</span>
-      </div>
-    </header>
-    <main class="grid" id="grid"></main>
-    <footer class="foot">
-      <span class="fdot"></span>
-      <span>腾讯财经</span>
-      <span class="sep">·</span>
-      <span id="modeHint">实时分时</span>
-      <span class="sep">·</span>
-      <span id="updated">等待数据</span>
-      <span class="note">仅供参考</span>
-    </footer>
-  </div>
-  </div>
-
-  <div class="detail" id="detail" aria-hidden="true">
-    <div class="detail-card" id="detailCard" tabindex="-1" role="dialog" aria-modal="true" aria-label="指数详情">
-      <div class="detail-head">
-        <div class="detail-title">
-          <span class="detail-name" id="detailName">--</span>
-          <span class="detail-code" id="detailCode"></span>
+    <div class="shell" id="shell">
+      <header class="topbar" id="topbar">
+        <div class="brand">
+          <svg class="brand-mark" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <rect x="0.5" y="0.5" width="23" height="23" rx="7" fill="rgba(255,200,87,.10)" stroke="rgba(255,200,87,.36)"/>
+            <path d="M5 16.2 L9.2 11.8 L12.4 13.6 L18.6 6.9" fill="none" stroke="#f5f7fa" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M15.2 6.9 H18.6 V10.2" fill="none" stroke="#ffc857" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M6.6 18.9 V16.2 M9.2 18.9 V11.8 M12.4 18.9 V13.6" fill="none" stroke="#ffc857" stroke-width="1.2" stroke-linecap="round" opacity=".7"/>
+          </svg>
+          <h1>A股</h1>
+          <span class="mode-sub" id="modeSub">--/-- · 分时</span>
         </div>
-        <div class="detail-quote">
-          <span class="detail-price" id="detailPrice">--</span>
-          <span class="detail-delta" id="detailDelta"><span class="pts">--</span><span class="pct">--</span></span>
+        <div class="controls">
+          <div class="seg" role="group" aria-label="图表类型">
+            <button type="button" class="seg-btn" data-mode="line" aria-pressed="true" aria-keyshortcuts="1">分时</button>
+            <button type="button" class="seg-btn" data-mode="candle" aria-pressed="false" aria-keyshortcuts="2">K线</button>
+          </div>
+          <div class="seg" role="group" aria-label="卡片时间轴">
+            <button type="button" class="seg-btn" data-scale="fixed" aria-pressed="true">全天</button>
+            <button type="button" class="seg-btn" data-scale="fit" aria-pressed="false">自适应</button>
+          </div>
+          <div class="status">
+            <span class="pill" id="market" role="status" aria-live="polite" aria-atomic="true"><span class="status-dot" aria-hidden="true"></span><span class="status-text" id="marketText">加载中</span></span>
+            <span class="clock" id="clock">--:--</span>
+          </div>
         </div>
-        <span class="detail-mode" id="detailMode">分时</span>
-        <button type="button" class="detail-close" id="detailClose" aria-label="关闭详情">×</button>
-      </div>
-      <div class="detail-chart" id="detailChart">
-        <div class="detail-canvas" id="detailCanvas"></div>
-        <div class="axis" id="detailAxis"></div>
-        <div class="crosshair-layer" id="crosshairLayer" aria-hidden="true">
-          <div class="crosshair-line" id="crosshairLine"></div>
-          <div class="crosshair-dot" id="crosshairDot"></div>
-          <div class="crosshair-tip" id="crosshairTip"></div>
-        </div>
-      </div>
-      <div class="detail-stats" id="detailStats"></div>
+      </header>
+      <main class="grid" id="grid" aria-busy="true" aria-label="主要指数行情"></main>
+      <footer class="foot" id="footer">
+        <span class="foot-dot" aria-hidden="true"></span>
+        <span>腾讯财经</span>
+        <span class="sep" aria-hidden="true">·</span>
+        <span id="modeHint">实时分时</span>
+        <span class="sep" aria-hidden="true">·</span>
+        <span id="updated">等待数据</span>
+        <span class="foot-right">
+          <span class="shortcut">1/2 切换 · 点卡片看详情</span>
+          <span class="sep" aria-hidden="true">·</span>
+          <span>仅供参考</span>
+        </span>
+      </footer>
     </div>
+
+    <div class="detail" id="detail" role="dialog" aria-modal="true" aria-labelledby="detailName" aria-describedby="detailQuoteSummary" tabindex="-1" aria-hidden="true" hidden>
+      <div class="detail-shell">
+        <div class="detail-head">
+          <button type="button" class="icon-btn" id="detailPrev" aria-label="上一个指数：创业板" aria-keyshortcuts="ArrowLeft">
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><path d="M8.8 2.6 L4.4 7 L8.8 11.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="detail-title">
+            <h2 id="detailName">上证</h2>
+            <span class="detail-code" id="detailCode">SH · 000001</span>
+          </div>
+          <button type="button" class="icon-btn" id="detailNext" aria-label="下一个指数：科创50" aria-keyshortcuts="ArrowRight">
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><path d="M5.2 2.6 L9.6 7 L5.2 11.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <span class="detail-sep" aria-hidden="true"></span>
+          <div class="detail-quote" id="detailQuoteSummary">
+            <span class="detail-price" id="detailPrice">--</span>
+            <span class="detail-delta" id="detailDelta"><span class="pts">--</span><span class="pct-chip">--</span></span>
+          </div>
+          <div class="detail-spacer" aria-hidden="true"></div>
+          <div class="seg" role="group" aria-label="图表类型">
+            <button type="button" class="seg-btn" data-mode="line" aria-pressed="true" aria-keyshortcuts="1">分时</button>
+            <button type="button" class="seg-btn" data-mode="candle" aria-pressed="false" aria-keyshortcuts="2">K线</button>
+          </div>
+          <button type="button" class="icon-btn" id="detailClose" aria-label="关闭详情" aria-keyshortcuts="Escape">
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><path d="M3 3 L11 11 M11 3 L3 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+        <div class="detail-chart" id="detailChart">
+          <div class="chart-legend" id="detailLegend">
+            <span class="legend-group" id="legendLine">
+              <span class="legend-item"><i class="legend-dot dot-price" aria-hidden="true"></i>价格</span>
+              <span class="legend-item"><i class="legend-dot dot-avg" aria-hidden="true"></i>均价</span>
+              <span class="legend-item"><i class="legend-dash" aria-hidden="true"></i>昨收</span>
+            </span>
+            <span class="legend-group" id="legendCandle" hidden>
+              <span class="legend-title">15分钟K线</span>
+              <span class="legend-item"><i class="legend-swatch swatch-up" aria-hidden="true"></i>红涨</span>
+              <span class="legend-item"><i class="legend-swatch swatch-down" aria-hidden="true"></i>绿跌</span>
+              <span class="legend-item"><i class="legend-dash" aria-hidden="true"></i>昨收</span>
+            </span>
+          </div>
+          <div class="plot-stack" id="plotStack">
+            <div class="plot-area" id="detailPlotArea" role="img" aria-label="上证分时图，09:30 至 15:00">
+              <svg class="plot-svg" id="detailPlotSvg" viewBox="0 0 552 86" preserveAspectRatio="none" aria-hidden="true" focusable="false"></svg>
+            </div>
+            <span class="stack-gap" aria-hidden="true"></span>
+            <svg class="vol-svg" id="detailVolSvg" viewBox="0 0 552 18" preserveAspectRatio="none" aria-hidden="true" focusable="false"></svg>
+            <div class="empty-overlay" id="detailEmpty" hidden>暂无分时数据</div>
+            <div class="crosshair-layer" id="crosshairLayer" aria-hidden="true" hidden>
+              <div class="crosshair-v" id="crosshairLine"></div>
+              <div class="crosshair-h" id="crosshairH"></div>
+              <div class="crosshair-dot" id="crosshairDot"></div>
+              <div class="crosshair-tip" id="crosshairTip"></div>
+            </div>
+          </div>
+          <div class="price-axis" id="detailPriceAxis"><span data-tick="top">--</span><span data-tick="mid">--</span><span data-tick="bot">--</span></div>
+          <div class="vol-label">成交量</div>
+          <div class="time-axis" id="detailAxis">
+            <span class="tick tick-0">09:30</span><span class="tick tick-25">10:30</span><span class="tick tick-50">11:30 / 13:00</span><span class="tick tick-75">14:00</span><span class="tick tick-100">15:00</span>
+          </div>
+        </div>
+        <dl class="detail-stats" id="detailStats">
+          <div class="stat"><dt>今开</dt><dd data-stat="open">--</dd></div>
+          <div class="stat"><dt>昨收</dt><dd data-stat="prevClose">--</dd></div>
+          <div class="stat"><dt>最高</dt><dd data-stat="high">--</dd></div>
+          <div class="stat"><dt>最低</dt><dd data-stat="low">--</dd></div>
+          <div class="stat"><dt>成交量</dt><dd data-stat="volume">--</dd></div>
+          <div class="stat"><dt>成交额</dt><dd data-stat="amount">--</dd></div>
+          <div class="stat"><dt>振幅</dt><dd data-stat="amplitude">--</dd></div>
+          <div class="stat"><dt>时间</dt><dd data-stat="time">--</dd></div>
+        </dl>
+      </div>
+    </div>
+
+    <div class="sr-only" id="liveAnnouncer" role="status" aria-live="polite" aria-atomic="true">正在加载行情</div>
   </div>
+<script>
+(function () {
+  "use strict";
 
-  <script>
+  var INDICES = [
+    { code: "sh000001", label: "上证" },
+    { code: "sh000688", label: "科创50" },
+    { code: "sz399006", label: "创业板" }
+  ];
+  var POLL_MS = 3000;
+  var SVG_NS = document.querySelector(".brand-mark").namespaceURI;
+  var params = new URLSearchParams(location.search);
+  if (params.has("preview")) {
+    document.documentElement.classList.add("preview");
+    document.body.classList.add("preview");
+  }
+
+  function byId(id) { return document.getElementById(id); }
+  function span(cls, text) {
+    var node = document.createElement("span");
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+  function svgNode(tag, attrs) {
+    var node = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      for (var key in attrs) {
+        if (Object.prototype.hasOwnProperty.call(attrs, key)) node.setAttribute(key, attrs[key]);
+      }
+    }
+    return node;
+  }
+  function setText(node, text) {
+    if (node && node.textContent !== text) node.textContent = text;
+  }
+  function setAttr(node, name, value) {
+    var next = String(value);
+    if (node.getAttribute(name) !== next) node.setAttribute(name, next);
+  }
+  function coord(value) { return value.toFixed(2); }
+  function pad2(value) { return value < 10 ? "0" + value : String(value); }
+  function showNode(node) { if (node.hidden) node.hidden = false; }
+  function hideNode(node) { if (!node.hidden) node.hidden = true; }
+  function showSvg(node) { if (node.style.display === "none") node.style.display = ""; }
+  function hideSvg(node) { if (node.style.display !== "none") node.style.display = "none"; }
+  function setLayer(node, visible) { if (visible) showSvg(node); else hideSvg(node); }
+  function setDir(node, dir) {
+    var target = "dir-" + dir;
+    if (node.classList.contains(target)) return;
+    node.classList.remove("dir-up", "dir-down", "dir-flat", "dir-none");
+    node.classList.add(target);
+  }
+
+  var shell = byId("shell");
+  var grid = byId("grid");
+  var marketEl = byId("market");
+  var marketText = byId("marketText");
+  var clockEl = byId("clock");
+  var updatedEl = byId("updated");
+  var modeSub = byId("modeSub");
+  var modeHint = byId("modeHint");
+  var liveAnnouncer = byId("liveAnnouncer");
+  var detail = byId("detail");
+  var detailPrev = byId("detailPrev");
+  var detailNext = byId("detailNext");
+  var detailName = byId("detailName");
+  var detailCode = byId("detailCode");
+  var detailQuote = byId("detailQuoteSummary");
+  var detailPrice = byId("detailPrice");
+  var detailDelta = byId("detailDelta");
+  var detailDeltaPts = detailDelta.querySelector(".pts");
+  var detailDeltaPct = detailDelta.querySelector(".pct-chip");
+  var detailClose = byId("detailClose");
+  var detailPlotArea = byId("detailPlotArea");
+  var detailPlotSvg = byId("detailPlotSvg");
+  var detailVolSvg = byId("detailVolSvg");
+  var detailEmpty = byId("detailEmpty");
+  var detailPriceAxis = byId("detailPriceAxis");
+  var plotStack = byId("plotStack");
+  var crosshairLayer = byId("crosshairLayer");
+  var crosshairLine = byId("crosshairLine");
+  var crosshairH = byId("crosshairH");
+  var crosshairDot = byId("crosshairDot");
+  var crosshairTip = byId("crosshairTip");
+  var legendLine = byId("legendLine");
+  var legendCandle = byId("legendCandle");
+  var modeButtons = Array.prototype.slice.call(document.querySelectorAll("button[data-mode]"));
+  var topModeButtons = Array.prototype.slice.call(document.querySelectorAll(".topbar button[data-mode]"));
+  var detailModeLine = detail.querySelector('button[data-mode="line"]');
+  var detailModeCandle = detail.querySelector('button[data-mode="candle"]');
+  var scaleButtons = Array.prototype.slice.call(document.querySelectorAll("button[data-scale]"));
+  var statNodes = {};
+  Array.prototype.forEach.call(document.querySelectorAll("#detailStats dd[data-stat]"), function (dd) {
+    statNodes[dd.getAttribute("data-stat")] = dd;
+  });
+  var priceAxisSpans = detailPriceAxis.querySelectorAll("span");
+
+  var state = { quotes: [], candles: [], minute: [], phase: "", updatedAt: 0, loaded: false, online: false, failedOnce: false };
+  var cardNodes = {};
+  var detailKit = null;
+  var selectedCode = null;
+  var lastCard = null;
+
+  var savedMode = null;
+  try { savedMode = localStorage.getItem("atoll-astock-mode"); } catch (error) {}
+  var mode = "line";
+  if (params.get("mode") === "candle" || params.get("mode") === "line") mode = params.get("mode");
+  else if (savedMode === "candle") mode = "candle";
+
+  var savedScale = null;
+  try { savedScale = localStorage.getItem("atoll-astock-scale"); } catch (error) {}
+  var scale = "fixed";
+  if (params.get("scale") === "fit" || params.get("scale") === "fixed") scale = params.get("scale");
+  else if (savedScale === "fit") scale = "fit";
+
+  var pendingDetail = null;
+  if (params.get("detail") && indexOfCode(params.get("detail")) >= 0) pendingDetail = params.get("detail");
+
+  var previewCrosshairRatio = null;
   (function () {
-    "use strict";
+    var raw = params.get("crosshair");
+    if (raw === null || raw === "") return;
+    var num = Number(raw);
+    if (Number.isFinite(num) && num >= 0 && num <= 1) previewCrosshairRatio = num;
+  })();
+  var previewCrosshairPending = previewCrosshairRatio;
+  var crosshairRatio = null;
 
-    var params = new URLSearchParams(location.search);
-    if (params.has("preview")) document.body.style.background = "#0b0b0f";
+  var motionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  function prefersReduced() { return !!(motionQuery && motionQuery.matches); }
 
-    var INDICES = [
-      { code: "sh000001", label: "上证" },
-      { code: "sh000688", label: "科创50" },
-      { code: "sz399006", label: "创业板" }
-    ];
-
-    var grid = document.getElementById("grid");
-    var marketEl = document.getElementById("market");
-    var clockEl = document.getElementById("clock");
-    var updatedEl = document.getElementById("updated");
-    var modeSub = document.getElementById("modeSub");
-    var modeHint = document.getElementById("modeHint");
-    var detail = document.getElementById("detail");
-    var detailCard = document.getElementById("detailCard");
-    var detailName = document.getElementById("detailName");
-    var detailCode = document.getElementById("detailCode");
-    var detailPrice = document.getElementById("detailPrice");
-    var detailDelta = document.getElementById("detailDelta");
-    var detailMode = document.getElementById("detailMode");
-    var detailChart = document.getElementById("detailChart");
-    var detailCanvas = document.getElementById("detailCanvas");
-    var detailAxis = document.getElementById("detailAxis");
-    var crosshairLayer = document.getElementById("crosshairLayer");
-    var crosshairLine = document.getElementById("crosshairLine");
-    var crosshairDot = document.getElementById("crosshairDot");
-    var crosshairTip = document.getElementById("crosshairTip");
-    var detailStats = document.getElementById("detailStats");
-    var detailClose = document.getElementById("detailClose");
-    var modeButtons = Array.prototype.slice.call(document.querySelectorAll(".seg.mode button"));
-    var scaleButtons = Array.prototype.slice.call(document.querySelectorAll(".seg.scale button"));
-
-    var state = { quotes: [], candles: [], minute: [], phase: "", updatedAt: 0 };
-    var cards = {};
-    var selectedCode = null;
-    var lastCard = null;
-    var lastPhase = "";
-    var pendingDetail = params.get("detail");
-    var debugCrosshair = params.get("crosshair");
-    var lastCrosshairRatio = null;
-
-    var savedMode = null;
-    try { savedMode = localStorage.getItem("atoll-astock-mode"); } catch (error) {}
-    var mode = "line";
-    if (params.get("mode") === "candle" || params.get("mode") === "line") mode = params.get("mode");
-    else if (savedMode === "candle") mode = "candle";
-
-    var savedScale = null;
-    try { savedScale = localStorage.getItem("atoll-astock-scale"); } catch (error) {}
-    var scale = "fixed";
-    if (params.get("scale") === "fit" || params.get("scale") === "fixed") scale = params.get("scale");
-    else if (savedScale === "fit") scale = "fit";
-
-    function fmtPrice(value) {
-      return Number.isFinite(value) ? value.toFixed(2) : "--";
-    }
-    function fmtPct(value) {
-      return Number.isFinite(value) ? (value > 0 ? "+" : "") + value.toFixed(2) + "%" : "--";
-    }
-    function fmtPts(value) {
-      return Number.isFinite(value) ? (value > 0 ? "+" : "") + value.toFixed(2) : "--";
-    }
-    function fmtPlainPct(value) {
-      return Number.isFinite(value) ? value.toFixed(2) + "%" : "--";
-    }
-    function fmtAmount(value) {
-      if (!Number.isFinite(value) || value <= 0) return "--";
-      if (value >= 10000) return (value / 10000).toFixed(2) + " 亿";
-      return value.toFixed(0) + " 万";
-    }
-    function colorOf(pct) {
-      return pct > 0 ? "#ff453a" : pct < 0 ? "#30d158" : "#8e8e93";
-    }
-    function tintOf(pct) {
-      return pct > 0 ? "rgba(255, 69, 58, .13)" : pct < 0 ? "rgba(48, 209, 88, .12)" : "rgba(142, 142, 147, .10)";
-    }
-    function hazeOf(pct) {
-      return pct > 0 ? "rgba(255, 69, 58, .07)" : pct < 0 ? "rgba(48, 209, 88, .06)" : "rgba(142, 142, 147, .05)";
-    }
-    function dateLabel() {
-      var date = new Date(state.updatedAt || Date.now());
-      return String(date.getMonth() + 1).padStart(2, "0") + "/" + String(date.getDate()).padStart(2, "0");
-    }
-    function fmtVolume(value) {
-      if (!Number.isFinite(value) || value <= 0) return "--";
-      if (value >= 100000000) return (value / 100000000).toFixed(2) + " 亿手";
-      if (value >= 10000) return (value / 10000).toFixed(2) + " 万手";
-      return value.toFixed(0) + " 手";
-    }
-    function fmtQuoteTime(value) {
-      var text = String(value || "");
-      if (text.length < 14) return "--";
-      return text.slice(8, 10) + ":" + text.slice(10, 12) + ":" + text.slice(12, 14);
-    }
-    function codeLabel(code) {
-      return (code.slice(0, 2) === "sh" ? "SH" : "SZ") + " · " + code.slice(2);
-    }
-    function findQuote(code) {
-      for (var i = 0; i < state.quotes.length; i++) {
-        if (state.quotes[i].code === code) return state.quotes[i];
-      }
-      return null;
-    }
-
-    function makeCard(index, order) {
-      var el = document.createElement("section");
-      el.className = "card";
-      el.tabIndex = 0;
-      el.setAttribute("role", "button");
-      el.setAttribute("title", "点击查看详情");
-      el.innerHTML =
-        '<div class="head"><span class="name"></span><span class="code"></span><span class="tf">分时</span></div>' +
-        '<div class="price">--</div>' +
-        '<div class="delta"><span class="pts">--</span><span class="pct">--</span></div>' +
-        '<div class="spark"><div class="spark-chart"><div class="empty">加载中</div></div>' +
-        '<div class="spark-axis"><span>09:30</span><span>11:30 / 13:00</span><span>15:00</span></div></div>';
-      grid.appendChild(el);
-      cards[index.code] = {
-        el: el,
-        name: el.querySelector(".name"),
-        code: el.querySelector(".code"),
-        tf: el.querySelector(".tf"),
-        price: el.querySelector(".price"),
-        pts: el.querySelector(".pts"),
-        pct: el.querySelector(".pct"),
-        chart: el.querySelector(".spark-chart"),
-        order: order
-      };
-      el.addEventListener("click", function () { openDetail(index.code); });
-      el.addEventListener("keydown", function (event) {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          openDetail(index.code);
+  var SH_FORMAT = null;
+  try {
+    SH_FORMAT = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+  } catch (error) { SH_FORMAT = null; }
+  function shParts(ms) {
+    if (!Number.isFinite(ms) || ms <= 0) return null;
+    var date = new Date(ms);
+    if (isNaN(date.getTime())) return null;
+    if (SH_FORMAT) {
+      try {
+        var out = {};
+        var parts = SH_FORMAT.formatToParts(date);
+        for (var i = 0; i < parts.length; i++) {
+          if (parts[i].type !== "literal") out[parts[i].type] = parts[i].value;
         }
-      });
+        return out;
+      } catch (error) {}
     }
+    return { month: pad2(date.getMonth() + 1), day: pad2(date.getDate()), hour: pad2(date.getHours()), minute: pad2(date.getMinutes()), second: pad2(date.getSeconds()) };
+  }
+  function fmtTimeHM(ms) { var p = shParts(ms); return p ? p.hour + ":" + p.minute : "--:--"; }
+  function fmtTimeHMS(ms) { var p = shParts(ms); return p ? p.hour + ":" + p.minute + ":" + p.second : "--:--:--"; }
+  function fmtDateMD(ms) { var p = shParts(ms); return p ? p.month + "/" + p.day : "--/--"; }
 
-    function liveMinute(quote, minute, candles) {
-      var series = Array.isArray(minute)
-        ? minute.map(function (point) { return [point[0], point[1], Number(point[2]) || 0]; })
-        : [];
-      if (!series.length && Array.isArray(candles)) {
-        series = candles.map(function (candle, index) { return [String(index), candle.close, 0]; });
-      }
-      if (state.phase === "交易中" && Number.isFinite(quote.price)) {
-        var lastVolume = series.length ? series[series.length - 1][2] : 0;
-        series.push(["now", quote.price, lastVolume]);
-      }
-      return series;
+  function fmtPrice(value) { return Number.isFinite(value) ? value.toFixed(2) : "--"; }
+  function roundedNumber(value) { return Math.abs(value) < 0.005 ? 0 : value; }
+  function fmtPct(value) {
+    if (!Number.isFinite(value)) return "--";
+    var rounded = roundedNumber(value);
+    return (rounded > 0 ? "+" : "") + rounded.toFixed(2) + "%";
+  }
+  function fmtPts(value) {
+    if (!Number.isFinite(value)) return "--";
+    var rounded = roundedNumber(value);
+    return (rounded > 0 ? "+" : "") + rounded.toFixed(2);
+  }
+  function fmtPlainPct(value) { return Number.isFinite(value) ? roundedNumber(value).toFixed(2) + "%" : "--"; }
+  function fmtAmount(value) {
+    if (!Number.isFinite(value) || value <= 0) return "--";
+    if (value >= 10000) return (value / 10000).toFixed(2) + " 亿";
+    return value.toFixed(0) + " 万";
+  }
+  function fmtVolume(value) {
+    if (!Number.isFinite(value) || value <= 0) return "--";
+    if (value >= 100000000) return (value / 100000000).toFixed(2) + " 亿手";
+    if (value >= 10000) return (value / 10000).toFixed(2) + " 万手";
+    return value.toFixed(0) + " 手";
+  }
+  function fmtQuoteTime(value) {
+    var text = String(value || "");
+    if (!/^\d{14}$/.test(text)) return "--";
+    var month = Number(text.slice(4, 6)), day = Number(text.slice(6, 8));
+    var hour = Number(text.slice(8, 10)), minute = Number(text.slice(10, 12)), second = Number(text.slice(12, 14));
+    if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return "--";
+    return text.slice(8, 10) + ":" + text.slice(10, 12) + ":" + text.slice(12, 14);
+  }
+  function codeLabel(code) {
+    return (code.slice(0, 2) === "sh" ? "SH" : "SZ") + " · " + code.slice(2);
+  }
+  function indexOfCode(code) {
+    for (var i = 0; i < INDICES.length; i++) if (INDICES[i].code === code) return i;
+    return -1;
+  }
+  function findQuote(code) {
+    for (var i = 0; i < state.quotes.length; i++) {
+      var q = state.quotes[i];
+      if (q && typeof q === "object" && q.code === code) return q;
     }
+    return null;
+  }
+  function validQuote(quote) {
+    return !!quote && typeof quote === "object" && typeof quote.price === "number" && Number.isFinite(quote.price) && quote.price > 0;
+  }
+  function getMinuteFor(code) {
+    var idx = indexOfCode(code);
+    return idx >= 0 && Array.isArray(state.minute[idx]) ? state.minute[idx] : [];
+  }
+  function getCandlesFor(code) {
+    var idx = indexOfCode(code);
+    return idx >= 0 && Array.isArray(state.candles[idx]) ? state.candles[idx] : [];
+  }
+  function directionOf(pct) {
+    if (!Number.isFinite(pct)) return "none";
+    var rounded = roundedNumber(pct);
+    if (rounded > 0) return "up";
+    if (rounded < 0) return "down";
+    return "flat";
+  }
+  function dirWord(pct) {
+    if (!Number.isFinite(pct)) return "";
+    var rounded = roundedNumber(pct);
+    if (rounded > 0) return "上涨";
+    if (rounded < 0) return "下跌";
+    return "平盘";
+  }
+  function dirSymbol(pct) {
+    if (!Number.isFinite(pct)) return "—";
+    var rounded = roundedNumber(pct);
+    if (rounded > 0) return "▲";
+    if (rounded < 0) return "▼";
+    return "—";
+  }
+  function isLive() { return state.online && state.phase === "交易中"; }
 
-    function liveCandles(quote, candles) {
-      if (!Array.isArray(candles) || !candles.length) return [];
-      var series = candles.map(function (candle) {
-        return { open: candle.open, close: candle.close, high: candle.high, low: candle.low, volume: Number(candle.volume) || 0 };
-      });
-      if (state.phase === "交易中" && Number.isFinite(quote.price)) {
-        var last = series[series.length - 1];
-        last.close = quote.price;
-        if (quote.price > last.high) last.high = quote.price;
-        if (quote.price < last.low) last.low = quote.price;
-      }
-      return series;
+  function parseHhmm(label) {
+    if (label === null || label === undefined) return -1;
+    var text = String(label);
+    if (text.length === 3) text = "0" + text;
+    if (text.length !== 4) return -1;
+    for (var i = 0; i < 4; i++) {
+      var c = text.charCodeAt(i);
+      if (c < 48 || c > 57) return -1;
     }
+    var hh = Number(text.slice(0, 2));
+    var mm = Number(text.slice(2, 4));
+    if (hh > 23 || mm > 59) return -1;
+    return hh * 60 + mm;
+  }
+  function displayTime(minutes) {
+    var h = Math.floor(minutes / 60);
+    var m = minutes % 60;
+    return pad2(h) + ":" + pad2(m);
+  }
+  function tradeMinuteIndex(minutes) {
+    if (minutes <= 690) return Math.min(120, Math.max(0, minutes - 570));
+    return 120 + Math.min(120, Math.max(0, minutes - 780));
+  }
+  function slotStartMinutes(slot) { return slot < 8 ? 570 + slot * 15 : 780 + (slot - 8) * 15; }
+  function slotStartLabel(slot) { return displayTime(slotStartMinutes(slot)); }
+  function slotEndLabel(slot) { return displayTime(slotStartMinutes(slot) + 15); }
 
-    function rangeFor(values, previousClose) {
-      var min = Infinity;
-      var max = -Infinity;
-      for (var i = 0; i < values.length; i++) {
-        if (values[i] < min) min = values[i];
-        if (values[i] > max) max = values[i];
-      }
-      if (Number.isFinite(previousClose)) {
-        if (previousClose < min) min = previousClose;
-        if (previousClose > max) max = previousClose;
-      }
-      if (!Number.isFinite(min) || !Number.isFinite(max)) return { min: 0, max: 1 };
-      var pad = (max - min) * 0.1;
-      if (!pad) pad = 1;
-      return { min: min - pad, max: max + pad };
+  function buildSeries(quote) {
+    var raw = getMinuteFor(quote.code);
+    var pts = [];
+    var sum = 0;
+    var prevCum = 0;
+    var prevPrice = NaN;
+    var prevClose = Number.isFinite(quote.previousClose) && quote.previousClose > 0 ? quote.previousClose : NaN;
+    for (var k = 0; k < raw.length; k++) {
+      var item = raw[k];
+      if (!item || item.length < 2) continue;
+      var price = Number(item[1]);
+      if (!Number.isFinite(price) || price <= 0) continue;
+      var minutes = parseHhmm(item[0]);
+      if (minutes < 0) continue;
+      var t = tradeMinuteIndex(minutes);
+      var cumRaw = Number(item[2]);
+      var cum = Number.isFinite(cumRaw) && cumRaw > 0 ? cumRaw : 0;
+      var delta = cum > prevCum ? cum - prevCum : 0;
+      prevCum = cum;
+      var barDir;
+      if (pts.length === 0) barDir = Number.isFinite(prevClose) ? (price >= prevClose ? "up" : "down") : "up";
+      else barDir = price >= prevPrice ? "up" : "down";
+      prevPrice = price;
+      sum += price;
+      pts.push({ i: pts.length, t: t, minutes: minutes, label: displayTime(minutes), price: price, cum: cum, volDelta: delta, avg: sum / (pts.length + 1), barDir: barDir });
     }
-
-    function minuteIndex(minutes) {
-      if (minutes <= 11 * 60 + 30) return Math.min(Math.max(minutes - (9 * 60 + 30), 0), 120);
-      return 121 + Math.min(Math.max(minutes - 13 * 60, 0), 120);
+    if (isLive() && pts.length && Number.isFinite(quote.price) && quote.price > 0) {
+      var parts = shParts(state.updatedAt);
+      var nowMin = parts ? Number(parts.hour) * 60 + Number(parts.minute) : 0;
+      var nowT = tradeMinuteIndex(nowMin);
+      var last = pts[pts.length - 1];
+      var nowPrice = quote.price;
+      var nowLabel = parts ? parts.hour + ":" + parts.minute : "--:--";
+      if (nowT > last.t) {
+        sum += nowPrice;
+        pts.push({ i: pts.length, t: nowT, minutes: nowMin, label: nowLabel, price: nowPrice, cum: last.cum, volDelta: 0, avg: sum / (pts.length + 1), barDir: nowPrice >= last.price ? "up" : "down" });
+      } else if (nowT === last.t) {
+        // The minute feed already contains this minute: replace its close
+        // instead of appending a duplicate x (and double-counting the mean).
+        sum += nowPrice - last.price;
+        last.price = nowPrice;
+        last.minutes = nowMin;
+        last.label = nowLabel;
+        last.avg = sum / pts.length;
+        if (pts.length > 1) last.barDir = nowPrice >= pts[pts.length - 2].price ? "up" : "down";
+      }
     }
-    function timeToX(label, W, index, count) {
-      var minutes = -1;
-      if (label === "now") {
-        var date = new Date(state.updatedAt || Date.now());
-        minutes = date.getHours() * 60 + date.getMinutes();
-      } else if (/^\d{4}$/.test(label)) {
-        minutes = Number(label.slice(0, 2)) * 60 + Number(label.slice(2, 4));
-      }
-      if (minutes < 0) return count > 1 ? (index / (count - 1)) * W : 0;
-      return (minuteIndex(minutes) / 241) * W;
+    return pts;
+  }
+
+  function normalizeCandles(raw) {
+    if (!Array.isArray(raw) || !raw.length) return [];
+    var legacy = false;
+    var entries = [];
+    for (var i = 0; i < raw.length; i++) {
+      var c = raw[i];
+      if (!c || typeof c !== "object") continue;
+      var hasSlot = typeof c.slot === "number" && Number.isFinite(c.slot);
+      var rawSlot = hasSlot ? c.slot : i;
+      if (rawSlot >= 16) legacy = true;
+      var open = Number(c.open), high = Number(c.high), low = Number(c.low), close = Number(c.close);
+      if (!Number.isFinite(open) || !Number.isFinite(high) || !Number.isFinite(low) || !Number.isFinite(close)) continue;
+      var volNum = Number(c.volume);
+      var vol = Number.isFinite(volNum) && volNum > 0 ? volNum : 0;
+      entries.push({ rawSlot: rawSlot, order: i, open: open, high: high, low: low, close: close, vol: vol });
     }
-
-    function labelMinutes(label) {
-      if (label === "now") {
-        var date = new Date(state.updatedAt || Date.now());
-        return date.getHours() * 60 + date.getMinutes();
+    if (entries.length > 16) legacy = true;
+    entries.sort(function (a, b) { return a.rawSlot - b.rawSlot || a.order - b.order; });
+    var bySlot = {};
+    for (var j = 0; j < entries.length; j++) {
+      var e = entries[j];
+      var slot = e.rawSlot;
+      if (legacy) {
+        if (slot <= 7) slot = Math.max(0, slot);
+        else if (slot === 8) slot = 7;
+        else if (slot <= 16) slot = slot - 1;
+        else slot = 15;
       }
-      if (/^\d{4}$/.test(label)) return Number(label.slice(0, 2)) * 60 + Number(label.slice(2, 4));
-      return -1;
-    }
-    function spansAfternoon(series) {
-      if (!series.length) return false;
-      return labelMinutes(series[series.length - 1][0]) >= 13 * 60;
-    }
-    function labelDisplay(label) {
-      if (label === "now") {
-        var date = new Date(state.updatedAt || Date.now());
-        return String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0");
-      }
-      if (/^\d{4}$/.test(label)) return label.slice(0, 2) + ":" + label.slice(2, 4);
-      return "";
-    }
-
-    function gridLines(W, H, showSplit, showVertical) {
-      var out = "";
-      out += '<line x1="0" y1="' + (H * 0.33).toFixed(1) + '" x2="' + W + '" y2="' + (H * 0.33).toFixed(1)
-        + '" stroke="rgba(255,255,255,.05)" stroke-width="1" vector-effect="non-scaling-stroke"/>';
-      out += '<line x1="0" y1="' + (H * 0.66).toFixed(1) + '" x2="' + W + '" y2="' + (H * 0.66).toFixed(1)
-        + '" stroke="rgba(255,255,255,.05)" stroke-width="1" vector-effect="non-scaling-stroke"/>';
-      if (showVertical) {
-        out += '<line x1="' + (W * 0.25).toFixed(1) + '" y1="0" x2="' + (W * 0.25).toFixed(1) + '" y2="' + H
-          + '" stroke="rgba(255,255,255,.04)" stroke-width="1" vector-effect="non-scaling-stroke"/>';
-        out += '<line x1="' + (W * 0.75).toFixed(1) + '" y1="0" x2="' + (W * 0.75).toFixed(1) + '" y2="' + H
-          + '" stroke="rgba(255,255,255,.04)" stroke-width="1" vector-effect="non-scaling-stroke"/>';
-      }
-      if (showSplit) {
-        out += '<line x1="' + (W / 2).toFixed(1) + '" y1="0" x2="' + (W / 2).toFixed(1) + '" y2="' + H
-          + '" stroke="rgba(255,255,255,.06)" stroke-width="1" stroke-dasharray="2 5" vector-effect="non-scaling-stroke"/>';
-      }
-      return out;
-    }
-
-    function baselineLine(quote, min, max, y, W, H) {
-      if (!Number.isFinite(quote.previousClose) || quote.previousClose <= min || quote.previousClose >= max) return "";
-      var baseline = y(quote.previousClose).toFixed(1);
-      return '<line x1="0" y1="' + baseline + '" x2="' + W + '" y2="' + baseline
-        + '" stroke="rgba(255,255,255,.17)" stroke-width="1" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>';
-    }
-
-    function lastDot(x, y, accent) {
-      return '<circle cx="' + x.toFixed(2) + '" cy="' + y.toFixed(2) + '" r="4.4" fill="' + accent + '" opacity=".16"/>'
-        + '<circle cx="' + x.toFixed(2) + '" cy="' + y.toFixed(2) + '" r="2" fill="' + accent + '"/>';
-    }
-
-    function volumeBars(series, W, H, large) {
-      if (!large || series.length < 2) return "";
-      var values = [];
-      var maxVolume = 0;
-      var previousVolume = null;
-      var i;
-      for (i = 0; i < series.length; i++) {
-        var cumulative = Number(series[i][2]);
-        if (!Number.isFinite(cumulative)) continue;
-        var volume = previousVolume === null ? Math.max(0, cumulative) : Math.max(0, cumulative - previousVolume);
-        previousVolume = cumulative;
-        var x = timeToX(series[i][0], W, i, series.length);
-        var up = i === 0 || series[i][1] >= series[i - 1][1];
-        values.push({ x: x, v: volume, up: up });
-        if (volume > maxVolume) maxVolume = volume;
-      }
-      if (!maxVolume) return "";
-      var bottom = H;
-      var area = 14;
-      var barWidth = Math.max(1, (W / Math.max(series.length, 1)) * 0.58);
-      var out = "";
-      for (i = 0; i < values.length; i++) {
-        var item = values[i];
-        if (item.v <= 0) continue;
-        var height = Math.max(1, (item.v / maxVolume) * area);
-        out += '<rect x="' + (item.x - barWidth / 2).toFixed(2) + '" y="' + (bottom - height).toFixed(2)
-          + '" width="' + barWidth.toFixed(2) + '" height="' + height.toFixed(2)
-          + '" fill="' + (item.up ? "#ff453a" : "#30d158") + '" opacity=".46"/>';
-      }
-      return out;
-    }
-
-    function renderLine(quote, series, W, H, large, order, fixed) {
-      if (!series.length) return '<div class="empty">分时数据加载中</div>';
-      var values = series.map(function (item) { return item[1]; });
-      var range = rangeFor(values, quote.previousClose);
-      var min = range.min;
-      var max = range.max;
-      var span = max - min;
-      var plotH = large ? H - 20 : H;
-      var y = function (value) { return plotH - ((value - min) / span) * plotH; };
-      var d = "";
-      var averagePath = "";
-      var sum = 0;
-      var step = W / Math.max(series.length - 1, 1);
-      var i;
-      for (i = 0; i < series.length; i++) {
-        var x = fixed ? timeToX(series[i][0], W, i, series.length) : step * i;
-        d += (i === 0 ? "M" : "L") + x.toFixed(2) + " " + y(series[i][1]).toFixed(2) + " ";
-        sum += series[i][1];
-        averagePath += (i === 0 ? "M" : "L") + x.toFixed(2) + " " + y(sum / (i + 1)).toFixed(2) + " ";
-      }
-
-      var firstX = fixed ? timeToX(series[0][0], W, 0, series.length) : 0;
-      var lastX = fixed ? timeToX(series[series.length - 1][0], W, series.length - 1, series.length) : W;
-      var out = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="实时分时曲线">';
-      out += '<defs><linearGradient id="gl' + order + '" x1="0" y1="0" x2="0" y2="1">'
-        + '<stop offset="0" stop-color="#5ac8fa" stop-opacity=".20"/>'
-        + '<stop offset="1" stop-color="#5ac8fa" stop-opacity="0"/>'
-        + '</linearGradient></defs>';
-      out += gridLines(W, plotH, true, true);
-      out += baselineLine(quote, min, max, y, W, plotH);
-      out += '<path d="' + d + 'L ' + lastX.toFixed(2) + ' ' + plotH + ' L ' + firstX.toFixed(2) + ' ' + plotH + ' Z" fill="url(#gl' + order + ')"/>';
-      out += '<path d="' + d + '" fill="none" stroke="#f5f5f7" stroke-opacity=".12" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>';
-      out += '<path d="' + d + '" fill="none" stroke="#f5f5f7" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>';
-      if (large) {
-        out += '<path d="' + averagePath + '" fill="none" stroke="#ffd60a" stroke-opacity=".82" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>';
-      }
-      var last = series[series.length - 1];
-      if (large) {
-        var lastLineY = y(last[1]).toFixed(1);
-        out += '<line x1="0" y1="' + lastLineY + '" x2="' + W + '" y2="' + lastLineY
-          + '" stroke="rgba(255,255,255,.15)" stroke-width="1" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>';
-      }
-      out += lastDot(lastX, y(last[1]), "#f5f5f7");
-      out += volumeBars(series, W, H, large);
-      out += '</svg>';
-      return out;
-    }
-
-    function renderCandles(quote, candles, W, H, large, order, fixedSlots) {
-      if (!candles.length) return '<div class="empty">K线数据加载中</div>';
-      var lows = [];
-      var highs = [];
-      for (var i = 0; i < candles.length; i++) {
-        lows.push(candles[i].low);
-        highs.push(candles[i].high);
-      }
-      var range = rangeFor(lows.concat(highs), quote.previousClose);
-      var min = range.min;
-      var max = range.max;
-      var span = max - min;
-      var plotH = large ? H - 20 : H;
-      var y = function (value) { return plotH - ((value - min) / span) * plotH; };
-      var totalSlots = fixedSlots ? 18 : Math.max(candles.length, 1);
-      var step = W / totalSlots;
-      var bodyWidth = large
-        ? Math.min(12, Math.max(4, step * 0.55))
-        : Math.max(3, Math.min(6, step * 0.55));
-      var accent = colorOf(quote.pct);
-
-      var out = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="15分钟K线">';
-      out += gridLines(W, plotH, fixedSlots, false);
-      out += baselineLine(quote, min, max, y, W, plotH);
-
-      for (var j = 0; j < candles.length; j++) {
-        var candle = candles[j];
-        var slot = fixedSlots && Number.isFinite(candle.slot) ? candle.slot : j;
-        var x = step * slot + step / 2;
-        var up = candle.close >= candle.open;
-        var candleColor = up ? "#ff453a" : "#30d158";
-        var openY = y(candle.open);
-        var closeY = y(candle.close);
-        var top = Math.min(openY, closeY);
-        var height = Math.max(1, Math.abs(openY - closeY));
-        out += '<line x1="' + x.toFixed(2) + '" y1="' + y(candle.high).toFixed(2) + '" x2="' + x.toFixed(2)
-          + '" y2="' + y(candle.low).toFixed(2) + '" stroke="' + candleColor
-          + '" stroke-width="1" opacity=".85" vector-effect="non-scaling-stroke"/>';
-        out += '<rect x="' + (x - bodyWidth / 2).toFixed(2) + '" y="' + top.toFixed(2)
-          + '" width="' + bodyWidth.toFixed(2) + '" height="' + height.toFixed(2)
-          + '" rx=".6" fill="' + candleColor + '"/>';
-      }
-
-      var last = candles[candles.length - 1];
-      var lastSlot = fixedSlots && Number.isFinite(last.slot) ? last.slot : candles.length - 1;
-      if (large) {
-        var candleLineY = y(last.close).toFixed(1);
-        out += '<line x1="0" y1="' + candleLineY + '" x2="' + W + '" y2="' + candleLineY
-          + '" stroke="rgba(255,255,255,.15)" stroke-width="1" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>';
-      }
-      out += lastDot(step * lastSlot + step / 2, y(last.close), accent);
-
-      if (large) {
-        var maxVolume = 0;
-        var j;
-        for (j = 0; j < candles.length; j++) {
-          var volume = Number(candles[j].volume) || 0;
-          if (volume > maxVolume) maxVolume = volume;
-        }
-        if (maxVolume > 0) {
-          var area = 14;
-          var barWidth = Math.max(2, step * 0.55);
-          for (j = 0; j < candles.length; j++) {
-            var candleVolume = Number(candles[j].volume) || 0;
-            if (candleVolume <= 0) continue;
-            var volumeHeight = Math.max(1, (candleVolume / maxVolume) * area);
-            var volumeSlot = Number.isFinite(candles[j].slot) ? candles[j].slot : j;
-            var volumeX = step * volumeSlot + step / 2;
-            out += '<rect x="' + (volumeX - barWidth / 2).toFixed(2) + '" y="' + (H - volumeHeight).toFixed(2)
-              + '" width="' + barWidth.toFixed(2) + '" height="' + volumeHeight.toFixed(2)
-              + '" fill="' + (candles[j].close >= candles[j].open ? "#ff453a" : "#30d158") + '" opacity=".46"/>';
-          }
-        }
-      }
-      out += '</svg>';
-      return out;
-    }
-
-    function chartFor(quote, candles, minute, large, order) {
-      var W = large ? 620 : 220;
-      var H = large ? 140 : 110;
-      var fixed = large || scale === "fixed";
-      if (mode === "line") {
-        return renderLine(quote, liveMinute(quote, minute, candles), W, H, large, order, fixed);
-      }
-      return renderCandles(quote, liveCandles(quote, candles), W, H, large, order, fixed);
-    }
-
-    function renderCard(quote, candles, minute) {
-      var card = cards[quote.code];
-      if (!card) return;
-      var pct = Number.isFinite(quote.pct) ? quote.pct : 0;
-      card.el.style.setProperty("--accent", colorOf(pct));
-      card.el.style.setProperty("--tint", tintOf(pct));
-      card.el.style.setProperty("--haze", hazeOf(pct));
-      card.name.textContent = quote.label || quote.name || "";
-      card.code.textContent = codeLabel(quote.code);
-      card.tf.textContent = mode === "line" ? "分时" : "15M";
-      card.price.textContent = fmtPrice(quote.price);
-      card.pts.textContent = fmtPts(quote.change);
-      card.pct.textContent = fmtPct(pct);
-      card.chart.innerHTML = chartFor(quote, candles, minute, false, card.order);
-    }
-
-    function axisLineHtml() {
-      return '<span>09:30</span><span>10:30</span><span>11:30 / 13:00</span><span>14:00</span><span>15:00</span>';
-    }
-
-    function axisCandleHtml() {
-      return '<span>09:30</span><span>11:30 / 13:00</span><span>15:00</span>';
-    }
-
-    function slotLabel(slot) {
-      var minutes = slot < 9 ? 9 * 60 + 30 + slot * 15 : 13 * 60 + (slot - 9) * 15;
-      return String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
-    }
-
-    function hideCrosshair() {
-      crosshairLayer.classList.remove("visible");
-      lastCrosshairRatio = null;
-    }
-
-    function crosshairAt(ratio) {
-      var quote = findQuote(selectedCode);
-      if (!quote) return null;
-      var idx = -1;
-      for (var i = 0; i < INDICES.length; i++) {
-        if (INDICES[i].code === selectedCode) { idx = i; break; }
-      }
-      if (idx < 0) return null;
-      var candles = state.candles[idx] || [];
-      var minute = state.minute[idx] || [];
-
-      if (mode === "line") {
-        var series = liveMinute(quote, minute, candles);
-        if (!series.length) return null;
-        var targetIndex = ratio * 241;
-        var best = null;
-        var bestDistance = Infinity;
-        for (var j = 0; j < series.length; j++) {
-          var minutes = labelMinutes(series[j][0]);
-          if (minutes < 0) continue;
-          var distance = Math.abs(minuteIndex(minutes) - targetIndex);
-          if (distance < bestDistance) {
-            bestDistance = distance;
-            best = series[j];
-          }
-        }
-        if (!best) return null;
-        var values = series.map(function (item) { return item[1]; });
-        var range = rangeFor(values, quote.previousClose);
-        var pct = Number.isFinite(quote.previousClose) && quote.previousClose
-          ? (best[1] / quote.previousClose - 1) * 100
-          : 0;
-        var y = 120 - ((best[1] - range.min) / (range.max - range.min)) * 120;
-        return {
-          type: "line",
-          price: best[1],
-          pct: pct,
-          time: labelDisplay(best[0]),
-          x: minuteIndex(labelMinutes(best[0])) / 241,
-          y: y,
-        };
-      }
-
-      var slot = Math.min(17, Math.max(0, Math.floor(ratio * 18)));
-      var candle = null;
-      for (var k = 0; k < candles.length; k++) {
-        if (Number(candles[k].slot) === slot) { candle = candles[k]; break; }
-      }
-      if (!candle) return null;
-      var candleLows = [];
-      var candleHighs = [];
-      for (var m = 0; m < candles.length; m++) {
-        candleLows.push(candles[m].low);
-        candleHighs.push(candles[m].high);
-      }
-      var candleRange = rangeFor(candleLows.concat(candleHighs), quote.previousClose);
-      var candlePct = Number.isFinite(quote.previousClose) && quote.previousClose
-        ? (candle.close / quote.previousClose - 1) * 100
-        : 0;
-      var candleY = 120 - ((candle.close - candleRange.min) / (candleRange.max - candleRange.min)) * 120;
-      return {
-        type: "candle",
-        candle: candle,
-        pct: candlePct,
-        time: slotLabel(slot),
-        x: (slot + 0.5) / 18,
-        y: candleY,
-      };
-    }
-
-    function onCrosshairMove(event) {
-      if (!selectedCode || !detail.classList.contains("open")) return;
-      var rect = detailCanvas.getBoundingClientRect();
-      if (rect.width < 1 || rect.height < 1) return;
-      var ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-      var info = crosshairAt(ratio);
-      if (!info) return hideCrosshair();
-      lastCrosshairRatio = info.x;
-
-      var xPx = (Number.isFinite(info.x) ? info.x : ratio) * rect.width;
-      var yPx = (info.y / 140) * rect.height;
-      crosshairLine.style.left = xPx.toFixed(1) + "px";
-      crosshairDot.style.left = xPx.toFixed(1) + "px";
-      crosshairDot.style.top = yPx.toFixed(1) + "px";
-
-      var tip;
-      if (info.type === "line") {
-        tip = '<b>' + info.time + '</b>&nbsp;&nbsp;' + fmtPrice(info.price)
-          + '&nbsp;&nbsp;<span style="color:' + colorOf(info.pct) + '">' + fmtPct(info.pct) + '</span>';
+      slot = Math.min(15, Math.max(0, Math.round(slot)));
+      var cur = bySlot[slot];
+      if (!cur) {
+        bySlot[slot] = { slot: slot, open: e.open, high: e.high, low: e.low, close: e.close, volume: e.vol };
       } else {
-        tip = '<b>' + info.time + '</b>&nbsp;&nbsp;' + fmtPrice(info.candle.close)
-          + '<br>开 ' + fmtPrice(info.candle.open) + '&nbsp; 高 ' + fmtPrice(info.candle.high)
-          + '&nbsp; 低 ' + fmtPrice(info.candle.low);
+        cur.close = e.close;
+        if (e.high > cur.high) cur.high = e.high;
+        if (e.low < cur.low) cur.low = e.low;
+        cur.volume += e.vol;
       }
-      crosshairTip.innerHTML = tip;
-      var tipLeft = xPx + 8;
-      if (tipLeft + 158 > rect.width) tipLeft = xPx - 166;
-      crosshairTip.style.left = Math.max(2, tipLeft).toFixed(1) + "px";
-      crosshairTip.style.top = Math.max(2, Math.min(rect.height - 34, yPx - 36)).toFixed(1) + "px";
-      crosshairLayer.classList.add("visible");
     }
+    return Object.keys(bySlot).map(Number).sort(function (a, b) { return a - b; }).map(function (s) { return bySlot[s]; });
+  }
+  function liveCandles(quote, normalized) {
+    if (!normalized.length) return [];
+    var out = normalized.map(function (c) { return { slot: c.slot, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume }; });
+    if (isLive() && Number.isFinite(quote.price) && quote.price > 0) {
+      var last = out[out.length - 1];
+      last.close = quote.price;
+      if (quote.price > last.high) last.high = quote.price;
+      if (quote.price < last.low) last.low = quote.price;
+    }
+    return out;
+  }
 
-    function refreshCrosshair() {
-      if (lastCrosshairRatio === null) {
-        crosshairLayer.classList.remove("visible");
+  function computeDomain(values, prevClose) {
+    var lo = Infinity;
+    var hi = -Infinity;
+    for (var i = 0; i < values.length; i++) {
+      var v = values[i];
+      if (Number.isFinite(v)) {
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+    }
+    if (Number.isFinite(prevClose) && prevClose > 0) {
+      if (lo === Infinity) { lo = prevClose; hi = prevClose; }
+      var half = Math.max(Math.abs(hi - prevClose), Math.abs(lo - prevClose), prevClose * 0.005) * 1.08;
+      return { lo: prevClose - half, hi: prevClose + half, mid: prevClose, hasPrev: true };
+    }
+    if (lo === Infinity || hi === -Infinity) return { lo: 0, hi: 1, mid: 0.5, hasPrev: false };
+    if (hi === lo) {
+      var pad0 = Math.max(Math.abs(lo) * 0.005, 0.5);
+      lo -= pad0;
+      hi += pad0;
+    }
+    var pad = (hi - lo) * 0.08;
+    return { lo: lo - pad, hi: hi + pad, mid: (lo + hi) / 2, hasPrev: false };
+  }
+  function yForPrice(price, domain, H) {
+    return ((domain.hi - price) / (domain.hi - domain.lo)) * H;
+  }
+
+  function emptyChartText(kind) {
+    if (state.loaded && state.online) {
+      if (state.phase === "未开盘") return "等待 09:30 开盘";
+      if (state.phase === "休市") return kind === "line" ? "休市 · 暂无分时数据" : "休市 · 暂无K线数据";
+    }
+    return kind === "line" ? "暂无分时数据" : "暂无K线数据";
+  }
+  function detailChartAria(idx, quote, kind, hasData) {
+    var kindText = kind === "line" ? "分时图" : "15分钟K线图";
+    if (!validQuote(quote)) return idx.label + kindText + "，暂无行情";
+    var pct = quote.pct;
+    var tail = Number.isFinite(pct) ? "，" + dirWord(pct) + " " + Math.abs(pct).toFixed(2) + "%" : "";
+    var base = idx.label + kindText + "，09:30 至 15:00，现价 " + fmtPrice(quote.price) + tail;
+    return hasData ? base : base + "，" + emptyChartText(kind);
+  }
+  function cardChartAria(idx, quote, kind, hasData) {
+    var label = idx.label + (kind === "line" ? "分时走势图" : "15分钟K线走势图");
+    if (!hasData) return label + "，" + emptyChartText(kind);
+    var pct = quote.pct;
+    var tail = Number.isFinite(pct) ? "，" + dirWord(pct) + " " + Math.abs(pct).toFixed(2) + "%" : "";
+    return label + "，现价 " + fmtPrice(quote.price) + tail;
+  }
+  function cardAriaLabel(idx, quote) {
+    if (!validQuote(quote)) return "查看" + idx.label + "详情，暂无行情";
+    var pct = quote.pct;
+    var pctText = Number.isFinite(pct) ? dirWord(pct) + " " + Math.abs(pct).toFixed(2) + "%" : "暂无涨跌";
+    var chgText = Number.isFinite(quote.change) ? "，涨跌 " + fmtPts(quote.change) + " 点" : "";
+    return "查看" + idx.label + "详情，现价 " + fmtPrice(quote.price) + "，" + pctText + chgText;
+  }
+
+  function addGridLine(parent, x1, y1, x2, y2, kind, dash) {
+    var line = svgNode("line", {
+      x1: coord(x1), y1: coord(y1), x2: coord(x2), y2: coord(y2),
+      stroke: kind === "baseline" ? "rgba(196,216,242,.42)" : "rgba(196,216,242,.08)",
+      "stroke-width": "1",
+      "vector-effect": "non-scaling-stroke"
+    });
+    if (dash) line.setAttribute("stroke-dasharray", dash);
+    parent.appendChild(line);
+    return line;
+  }
+
+  function buildChartKit(plotSvg, volSvg, cfg) {
+    var W = cfg.W, H = cfg.H, VH = cfg.VH;
+    var kit = { W: W, H: H, VH: VH, large: !!cfg.large };
+    plotSvg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    volSvg.setAttribute("viewBox", "0 0 " + W + " " + VH);
+    var defs = svgNode("defs");
+    var grad = svgNode("linearGradient", { id: cfg.areaId, x1: "0", y1: "0", x2: "0", y2: "1" });
+    grad.appendChild(svgNode("stop", { offset: "0", "stop-color": "#8ab4e8", "stop-opacity": ".12" }));
+    grad.appendChild(svgNode("stop", { offset: "1", "stop-color": "#8ab4e8", "stop-opacity": "0" }));
+    defs.appendChild(grad);
+    plotSvg.appendChild(defs);
+
+    var chartGrid = svgNode("g", { "class": "grid-layer", "aria-hidden": "true" });
+    if (cfg.large) {
+      addGridLine(chartGrid, W * 0.25, 0, W * 0.25, H, "grid");
+      addGridLine(chartGrid, W * 0.75, 0, W * 0.75, H, "grid");
+      addGridLine(chartGrid, 0, H * 0.25, W, H * 0.25, "grid");
+      addGridLine(chartGrid, 0, H * 0.75, W, H * 0.75, "grid");
+      addGridLine(chartGrid, W * 0.5, 0, W * 0.5, H, "baseline", "2 5");
+    }
+    kit.baseline = addGridLine(chartGrid, 0, H * 0.5, W, H * 0.5, "baseline", "3 4");
+    if (!cfg.large) kit.noon = addGridLine(chartGrid, W * 0.5, 0, W * 0.5, H, "baseline", "2 5");
+    plotSvg.appendChild(chartGrid);
+
+    kit.area = svgNode("path", { "class": "area-path", d: "", fill: "url(#" + cfg.areaId + ")" });
+    plotSvg.appendChild(kit.area);
+
+    kit.candleLayer = svgNode("g", { "class": "layer-candles", "aria-hidden": "true" });
+    kit.candles = [];
+    for (var i = 0; i < 16; i++) {
+      var g = svgNode("g", { "class": "candle" });
+      g.style.display = "none";
+      var wick = svgNode("line", { x1: "0", y1: "0", x2: "0", y2: "0", "stroke-width": "1", opacity: ".9", "vector-effect": "non-scaling-stroke" });
+      var body = svgNode("rect", { x: "0", y: "0", width: "0", height: "0", rx: "1" });
+      g.appendChild(wick);
+      g.appendChild(body);
+      kit.candleLayer.appendChild(g);
+      kit.candles.push({ g: g, wick: wick, body: body });
+    }
+    plotSvg.appendChild(kit.candleLayer);
+
+    kit.lineLayer = svgNode("g", { "class": "layer-line", "aria-hidden": "true" });
+    kit.pricePath = svgNode("path", { d: "", fill: "none", stroke: "#f5f7fa", "stroke-width": cfg.large ? "1.75" : "1.5", "stroke-linejoin": "round", "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" });
+    kit.avgPath = svgNode("path", { d: "", fill: "none", stroke: "#ffd166", "stroke-width": cfg.large ? "1.25" : "1", "stroke-linejoin": "round", "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" });
+    kit.lineLayer.appendChild(kit.pricePath);
+    kit.lineLayer.appendChild(kit.avgPath);
+    plotSvg.appendChild(kit.lineLayer);
+
+    kit.lastDot = svgNode("g", { "class": "last-dot", "aria-hidden": "true" });
+    kit.dotHalo = svgNode("circle", { cx: "0", cy: "0", r: cfg.large ? "5" : "4", opacity: ".22", fill: "#f5f7fa" });
+    kit.dotCore = svgNode("circle", { cx: "0", cy: "0", r: cfg.large ? "2.5" : "2", fill: "#f5f7fa" });
+    kit.lastDot.appendChild(kit.dotHalo);
+    kit.lastDot.appendChild(kit.dotCore);
+    plotSvg.appendChild(kit.lastDot);
+
+    kit.volLineLayer = svgNode("g", { "class": "layer-vol-line", "aria-hidden": "true" });
+    kit.volLineBars = [];
+    for (var b = 0; b < cfg.lineBars; b++) {
+      var vr = svgNode("rect", { x: "0", y: "0", width: "1", height: "0", fill: "#ff656a", opacity: ".72" });
+      vr.style.display = "none";
+      kit.volLineLayer.appendChild(vr);
+      kit.volLineBars.push(vr);
+    }
+    volSvg.appendChild(kit.volLineLayer);
+
+    kit.volCandleLayer = svgNode("g", { "class": "layer-vol-candles", "aria-hidden": "true" });
+    kit.volCandles = [];
+    for (var v = 0; v < 16; v++) {
+      var cr = svgNode("rect", { x: "0", y: "0", width: "0", height: "0", rx: "0.5", fill: "#ff656a", opacity: ".72" });
+      cr.style.display = "none";
+      kit.volCandleLayer.appendChild(cr);
+      kit.volCandles.push(cr);
+    }
+    volSvg.appendChild(kit.volCandleLayer);
+    return kit;
+  }
+
+  function clearKit(kit) {
+    setLayer(kit.area, false);
+    setLayer(kit.lineLayer, false);
+    setLayer(kit.candleLayer, false);
+    setLayer(kit.volLineLayer, false);
+    setLayer(kit.volCandleLayer, false);
+    setLayer(kit.lastDot, false);
+    setLayer(kit.baseline, false);
+    if (kit.noon) setLayer(kit.noon, false);
+    setAttr(kit.pricePath, "d", "");
+    setAttr(kit.avgPath, "d", "");
+    setAttr(kit.area, "d", "");
+  }
+
+  function renderLineInto(kit, quote, series, opts) {
+    var W = kit.W, H = kit.H, VH = kit.VH;
+    var fixed = !!opts.fixed;
+    var n = series.length;
+    var values = [];
+    for (var a = 0; a < n; a++) values.push(series[a].price);
+    var domain = computeDomain(values, quote.previousClose);
+    var priceD = "";
+    var avgD = "";
+    var firstX = 0, lastX = 0, lastY = 0;
+    for (var i = 0; i < n; i++) {
+      var p = series[i];
+      var x = fixed ? (p.t / 240) * W : (n > 1 ? (i / (n - 1)) * W : 0);
+      var y = yForPrice(p.price, domain, H);
+      var ya = yForPrice(p.avg, domain, H);
+      priceD += (i === 0 ? "M" : "L") + coord(x) + " " + coord(y);
+      avgD += (i === 0 ? "M" : "L") + coord(x) + " " + coord(ya);
+      if (i === 0) firstX = x;
+      lastX = x;
+      lastY = y;
+    }
+    setAttr(kit.pricePath, "d", priceD);
+    setAttr(kit.avgPath, "d", avgD);
+    setAttr(kit.area, "d", n ? priceD + " L" + coord(lastX) + " " + coord(H) + " L" + coord(firstX) + " " + coord(H) + " Z" : "");
+    setLayer(kit.baseline, domain.hasPrev);
+    if (kit.noon) setLayer(kit.noon, fixed);
+    setLayer(kit.area, true);
+    setLayer(kit.lineLayer, true);
+    setLayer(kit.candleLayer, false);
+    setLayer(kit.volLineLayer, true);
+    setLayer(kit.volCandleLayer, false);
+    setLayer(kit.lastDot, true);
+
+    var last = series[n - 1];
+    var lastPct = Number.isFinite(quote.previousClose) && quote.previousClose > 0 ? (last.price / quote.previousClose - 1) * 100 : NaN;
+    var lastDir = directionOf(lastPct);
+    var haloColor = lastDir === "up" ? "#ff656a" : lastDir === "down" ? "#3bd483" : "#f5f7fa";
+    setAttr(kit.dotHalo, "cx", coord(lastX));
+    setAttr(kit.dotHalo, "cy", coord(lastY));
+    setAttr(kit.dotHalo, "fill", haloColor);
+    setAttr(kit.dotCore, "cx", coord(lastX));
+    setAttr(kit.dotCore, "cy", coord(lastY));
+    setAttr(kit.dotCore, "fill", "#f5f7fa");
+
+    var bars = [];
+    for (var j = 0; j < n; j++) {
+      var pt = series[j];
+      if (pt.volDelta > 0) bars.push({ i: pt.i, t: pt.t, vol: pt.volDelta, dir: pt.barDir });
+    }
+    var list = [];
+    if (kit.large) {
+      var byT = {};
+      for (var k = 0; k < bars.length; k++) {
+        var bar = bars[k];
+        var entry = byT[bar.t];
+        if (!entry) { entry = { up: 0, down: 0, vol: 0 }; byT[bar.t] = entry; }
+        entry.vol += bar.vol;
+        if (bar.dir === "down") entry.down += bar.vol; else entry.up += bar.vol;
+      }
+      var keys = Object.keys(byT).map(Number).sort(function (m1, m2) { return m1 - m2; });
+      for (var q = 0; q < keys.length; q++) {
+        var key = keys[q];
+        var rec = byT[key];
+        list.push({ x: (key / 240) * W, vol: rec.vol, dir: rec.down > rec.up ? "down" : "up" });
+      }
+    } else {
+      var binCount = 60;
+      var bins = [];
+      for (var z = 0; z < binCount; z++) bins.push({ up: 0, down: 0, vol: 0 });
+      for (var m = 0; m < bars.length; m++) {
+        var bb = bars[m];
+        var bin = fixed ? Math.min(binCount - 1, Math.floor(bb.t * binCount / 241)) : Math.min(binCount - 1, Math.floor(bb.i * binCount / Math.max(n, 1)));
+        var cur = bins[bin];
+        cur.vol += bb.vol;
+        if (bb.dir === "down") cur.down += bb.vol; else cur.up += bb.vol;
+      }
+      for (var b = 0; b < binCount; b++) {
+        var cell = bins[b];
+        if (cell.vol <= 0) continue;
+        var bx;
+        if (fixed) {
+          var centerT = Math.min(240, (b + 0.5) * 241 / binCount);
+          bx = (centerT / 240) * W;
+        } else {
+          var centerI = Math.min(n - 1, (b + 0.5) * n / binCount);
+          bx = n > 1 ? (centerI / (n - 1)) * W : 0;
+        }
+        list.push({ x: bx, vol: cell.vol, dir: cell.down > cell.up ? "down" : "up" });
+      }
+    }
+    var maxVol = 0;
+    for (var r = 0; r < list.length; r++) if (list[r].vol > maxVol) maxVol = list[r].vol;
+    var volCount = kit.large ? 240 : 60;
+    var bw = Math.min(W, Math.max(1, (W / volCount) * 0.62));
+    for (var s = 0; s < kit.volLineBars.length; s++) {
+      var rect = kit.volLineBars[s];
+      if (s >= list.length || maxVol <= 0) { hideSvg(rect); continue; }
+      var item = list[s];
+      var h = Math.max(1, (item.vol / maxVol) * VH);
+      var left = Math.min(Math.max(0, item.x - bw / 2), Math.max(0, W - bw));
+      showSvg(rect);
+      setAttr(rect, "x", coord(left));
+      setAttr(rect, "y", coord(VH - h));
+      setAttr(rect, "width", coord(bw));
+      setAttr(rect, "height", coord(h));
+      setAttr(rect, "fill", item.dir === "up" ? "#ff656a" : "#3bd483");
+    }
+    return domain;
+  }
+
+  function renderCandlesInto(kit, quote, candles, opts) {
+    var W = kit.W, H = kit.H, VH = kit.VH;
+    var fixed = !!opts.fixed;
+    var large = !!opts.large;
+    var n = candles.length;
+    var values = [];
+    var maxVol = 0;
+    for (var a = 0; a < n; a++) {
+      values.push(candles[a].high);
+      values.push(candles[a].low);
+      if (candles[a].volume > maxVol) maxVol = candles[a].volume;
+    }
+    var domain = computeDomain(values, quote.previousClose);
+    var slotCount = fixed ? 16 : Math.max(n, 1);
+    var step = W / slotCount;
+    var bodyW = large ? Math.min(12, Math.max(5, step * 0.36)) : Math.min(5, Math.max(3, step * 0.38));
+    bodyW = Math.max(1, bodyW);
+    for (var i = 0; i < 16; i++) {
+      var slot = kit.candles[i];
+      if (i >= n) {
+        hideSvg(slot.g);
+        hideSvg(kit.volCandles[i]);
+        continue;
+      }
+      var c = candles[i];
+      var up = c.close >= c.open;
+      var color = up ? "#ff656a" : "#3bd483";
+      var cx = fixed ? ((c.slot + 0.5) / 16) * W : ((i + 0.5) / n) * W;
+      var yHigh = yForPrice(c.high, domain, H);
+      var yLow = yForPrice(c.low, domain, H);
+      var yO = yForPrice(c.open, domain, H);
+      var yC = yForPrice(c.close, domain, H);
+      var rawH = Math.abs(yO - yC);
+      var bh = Math.max(2, rawH);
+      var top = Math.min(yO, yC) - (bh - rawH) / 2;
+      top = Math.min(Math.max(0, top), H - bh);
+      showSvg(slot.g);
+      setAttr(slot.wick, "x1", coord(cx));
+      setAttr(slot.wick, "x2", coord(cx));
+      setAttr(slot.wick, "y1", coord(yHigh));
+      setAttr(slot.wick, "y2", coord(yLow));
+      setAttr(slot.wick, "stroke", color);
+      setAttr(slot.body, "x", coord(cx - bodyW / 2));
+      setAttr(slot.body, "y", coord(top));
+      setAttr(slot.body, "width", coord(bodyW));
+      setAttr(slot.body, "height", coord(bh));
+      setAttr(slot.body, "fill", color);
+      var vr = kit.volCandles[i];
+      if (c.volume > 0 && maxVol > 0) {
+        var vh = Math.max(1, (c.volume / maxVol) * VH);
+        showSvg(vr);
+        setAttr(vr, "x", coord(cx - bodyW / 2));
+        setAttr(vr, "y", coord(VH - vh));
+        setAttr(vr, "width", coord(bodyW));
+        setAttr(vr, "height", coord(vh));
+        setAttr(vr, "fill", color);
+      } else {
+        hideSvg(vr);
+      }
+    }
+    setLayer(kit.baseline, domain.hasPrev);
+    if (kit.noon) setLayer(kit.noon, fixed);
+    setLayer(kit.area, false);
+    setLayer(kit.lineLayer, false);
+    setLayer(kit.candleLayer, true);
+    setLayer(kit.volLineLayer, false);
+    setLayer(kit.volCandleLayer, true);
+    setLayer(kit.lastDot, true);
+    var last = candles[n - 1];
+    var lastX = fixed ? ((last.slot + 0.5) / 16) * W : ((n - 0.5) / n) * W;
+    var lastY = yForPrice(last.close, domain, H);
+    var lastColor = last.close >= last.open ? "#ff656a" : "#3bd483";
+    setAttr(kit.dotHalo, "cx", coord(lastX));
+    setAttr(kit.dotHalo, "cy", coord(lastY));
+    setAttr(kit.dotHalo, "fill", lastColor);
+    setAttr(kit.dotCore, "cx", coord(lastX));
+    setAttr(kit.dotCore, "cy", coord(lastY));
+    setAttr(kit.dotCore, "fill", lastColor);
+    return domain;
+  }
+
+  function buildCard(idx, order) {
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "card dir-none";
+    btn.disabled = true;
+    btn.setAttribute("data-code", idx.code);
+    btn.setAttribute("aria-haspopup", "dialog");
+    btn.setAttribute("aria-label", "查看" + idx.label + "详情，暂无行情");
+
+    var sk = span("card-skeleton");
+    sk.setAttribute("aria-hidden", "true");
+    var skRow = span("sk-row");
+    skRow.appendChild(span("sk sk-name"));
+    skRow.appendChild(span("sk sk-code"));
+    skRow.appendChild(span("sk sk-badge"));
+    var skPriceRow = span("sk-price-row");
+    skPriceRow.appendChild(span("sk sk-price"));
+    var skDeltaRow = span("sk-delta-row");
+    skDeltaRow.appendChild(span("sk sk-delta"));
+    var skChart = span("sk sk-chart");
+    var skBase = span("sk-baseline");
+    var skAxis = span("sk-axis");
+    var skA0 = span("sa-0", "09:30");
+    var skA1 = span("sa-1", "11:30/13:00");
+    var skA2 = span("sa-2", "15:00");
+    skAxis.appendChild(skA0);
+    skAxis.appendChild(skA1);
+    skAxis.appendChild(skA2);
+    skChart.appendChild(skBase);
+    skChart.appendChild(skAxis);
+    sk.appendChild(skRow);
+    sk.appendChild(skPriceRow);
+    sk.appendChild(skDeltaRow);
+    sk.appendChild(skChart);
+
+    var body = span("card-body");
+    body.hidden = true;
+    var head = span("card-head");
+    var name = span("card-name", idx.label);
+    var code = span("card-code", codeLabel(idx.code));
+    var badge = span("card-badge", mode === "line" ? "分时" : "15M");
+    head.appendChild(name);
+    head.appendChild(code);
+    head.appendChild(badge);
+    var price = span("card-price", "--");
+    var delta = span("card-delta");
+    var pts = span("pts", "--");
+    var chip = span("pct-chip", "--");
+    delta.appendChild(pts);
+    delta.appendChild(chip);
+    var spark = span("spark");
+    var plotWrap = span("spark-plot");
+    plotWrap.setAttribute("role", "img");
+    plotWrap.setAttribute("aria-label", idx.label + "行情走势图");
+    var plotSvg = svgNode("svg", { "class": "spark-svg", viewBox: "0 0 172 48", preserveAspectRatio: "none", "aria-hidden": "true", focusable: "false" });
+    var empty = span("spark-empty", "");
+    empty.hidden = true;
+    plotWrap.appendChild(plotSvg);
+    plotWrap.appendChild(empty);
+    var volSvg = svgNode("svg", { "class": "spark-vol", viewBox: "0 0 172 12", preserveAspectRatio: "none", "aria-hidden": "true", focusable: "false" });
+    var axis = span("spark-axis");
+    var ax0 = span("axis-tick ca-0", "09:30");
+    var ax1 = span("axis-tick ca-1", "11:30/13:00");
+    var ax2 = span("axis-tick ca-2", "15:00");
+    axis.appendChild(ax0);
+    axis.appendChild(ax1);
+    axis.appendChild(ax2);
+    spark.appendChild(plotWrap);
+    spark.appendChild(volSvg);
+    spark.appendChild(axis);
+    body.appendChild(head);
+    body.appendChild(price);
+    body.appendChild(delta);
+    body.appendChild(spark);
+    btn.appendChild(sk);
+    btn.appendChild(body);
+    grid.appendChild(btn);
+
+    var kit = buildChartKit(plotSvg, volSvg, { W: 172, H: 48, VH: 12, large: false, areaId: "area-card-" + order, lineBars: 60 });
+    var refs = { index: idx, order: order, btn: btn, skeleton: sk, body: body, name: name, code: code, badge: badge, price: price, delta: delta, pts: pts, chip: chip, spark: spark, plotWrap: plotWrap, plotSvg: plotSvg, volSvg: volSvg, empty: empty, axis: axis, axisSpans: [ax0, ax1, ax2], kit: kit };
+    cardNodes[idx.code] = refs;
+    btn.addEventListener("click", function () {
+      if (validQuote(findQuote(idx.code))) openDetail(idx.code, btn);
+    });
+  }
+
+  function renderCardAxis(refs, kind, data) {
+    var s = refs.axisSpans;
+    if (!data || !data.length || scale !== "fit") {
+      setText(s[0], "09:30");
+      setText(s[1], "11:30/13:00");
+      setText(s[2], "15:00");
+      return;
+    }
+    if (kind === "line") {
+      setText(s[0], data[0].label);
+      setText(s[1], "");
+      setText(s[2], data[data.length - 1].label);
+    } else {
+      setText(s[0], slotStartLabel(data[0].slot));
+      setText(s[1], "");
+      setText(s[2], slotEndLabel(data[data.length - 1].slot));
+    }
+  }
+  function showEmptySpark(refs, text) {
+    setText(refs.empty, text);
+    showNode(refs.empty);
+  }
+  function hideEmptySpark(refs) { hideNode(refs.empty); }
+
+  function renderCard(refs) {
+    var idx = refs.index;
+    var quote = findQuote(idx.code);
+    var valid = validQuote(quote);
+    var initial = !state.loaded && !state.failedOnce;
+    if (initial) {
+      showNode(refs.skeleton);
+      hideNode(refs.body);
+      if (!refs.btn.disabled) refs.btn.disabled = true;
+      setDir(refs.btn, "none");
+      return;
+    }
+    hideNode(refs.skeleton);
+    showNode(refs.body);
+    var disable = !valid;
+    if (refs.btn.disabled !== disable) refs.btn.disabled = disable;
+    var dir = valid ? directionOf(quote.pct) : "none";
+    setDir(refs.btn, dir);
+    setAttr(refs.btn, "aria-label", cardAriaLabel(idx, quote));
+    setText(refs.price, valid ? fmtPrice(quote.price) : "--");
+    var ptsText = "--";
+    var pctText = "--";
+    if (valid) {
+      if (Number.isFinite(quote.change)) ptsText = Number.isFinite(quote.pct) ? dirSymbol(quote.pct) + " " + fmtPts(quote.change) : fmtPts(quote.change);
+      if (Number.isFinite(quote.pct)) pctText = fmtPct(quote.pct);
+    }
+    setText(refs.pts, ptsText);
+    setText(refs.chip, pctText);
+    setText(refs.badge, mode === "line" ? "分时" : "15M");
+    var kind = mode;
+    if (!state.loaded) {
+      clearKit(refs.kit);
+      renderCardAxis(refs, kind, null);
+      showEmptySpark(refs, "暂时无法获取行情");
+      setAttr(refs.plotWrap, "aria-label", idx.label + (kind === "line" ? "分时" : "15分钟K线") + "走势图，暂时无法获取行情");
+      return;
+    }
+    if (!valid) {
+      clearKit(refs.kit);
+      renderCardAxis(refs, kind, null);
+      showEmptySpark(refs, "暂无数据");
+      setAttr(refs.plotWrap, "aria-label", idx.label + (kind === "line" ? "分时" : "15分钟K线") + "走势图，暂无行情");
+      return;
+    }
+    if (kind === "line") {
+      var series = buildSeries(quote);
+      if (series.length) {
+        hideEmptySpark(refs);
+        renderLineInto(refs.kit, quote, series, { fixed: scale === "fixed" });
+        renderCardAxis(refs, "line", series);
+        setAttr(refs.plotWrap, "aria-label", cardChartAria(idx, quote, "line", true));
+      } else {
+        clearKit(refs.kit);
+        renderCardAxis(refs, "line", null);
+        showEmptySpark(refs, emptyChartText("line"));
+        setAttr(refs.plotWrap, "aria-label", cardChartAria(idx, quote, "line", false));
+      }
+    } else {
+      var candles = liveCandles(quote, normalizeCandles(getCandlesFor(idx.code)));
+      if (candles.length) {
+        hideEmptySpark(refs);
+        renderCandlesInto(refs.kit, quote, candles, { fixed: scale === "fixed", large: false });
+        renderCardAxis(refs, "candle", candles);
+        setAttr(refs.plotWrap, "aria-label", cardChartAria(idx, quote, "candle", true));
+      } else {
+        clearKit(refs.kit);
+        renderCardAxis(refs, "candle", null);
+        showEmptySpark(refs, emptyChartText("candle"));
+        setAttr(refs.plotWrap, "aria-label", cardChartAria(idx, quote, "candle", false));
+      }
+    }
+  }
+
+  function setPriceAxis(domain) {
+    if (!domain) {
+      setText(priceAxisSpans[0], "--");
+      setText(priceAxisSpans[1], "--");
+      setText(priceAxisSpans[2], "--");
+      return;
+    }
+    var mid = domain.hasPrev ? domain.mid : (domain.hi + domain.lo) / 2;
+    setText(priceAxisSpans[0], fmtPrice(domain.hi));
+    setText(priceAxisSpans[1], fmtPrice(mid));
+    setText(priceAxisSpans[2], fmtPrice(domain.lo));
+  }
+  function renderStats(quote, valid) {
+    var v = valid ? quote : null;
+    setText(statNodes.open, v ? fmtPrice(v.open) : "--");
+    setText(statNodes.prevClose, v ? fmtPrice(v.previousClose) : "--");
+    setText(statNodes.high, v ? fmtPrice(v.high) : "--");
+    setText(statNodes.low, v ? fmtPrice(v.low) : "--");
+    setText(statNodes.volume, v ? fmtVolume(v.volume) : "--");
+    setText(statNodes.amount, v ? fmtAmount(v.amount) : "--");
+    setText(statNodes.amplitude, v ? fmtPlainPct(v.amplitude) : "--");
+    setText(statNodes.time, v ? fmtQuoteTime(v.quoteTime) : "--");
+  }
+  function renderDetailChart(idx, quote, valid) {
+    var kind = mode;
+    if (valid && kind === "line") {
+      var series = buildSeries(quote);
+      if (series.length) {
+        hideNode(detailEmpty);
+        var domain = renderLineInto(detailKit, quote, series, { fixed: true });
+        setPriceAxis(domain);
+        setAttr(detailPlotArea, "aria-label", detailChartAria(idx, quote, "line", true));
         return;
       }
-      requestAnimationFrame(function () { showCrosshairAt(lastCrosshairRatio); });
     }
-
-    function showCrosshairAt(ratio) {
-      if (!selectedCode) return;
-      var rect = detailCanvas.getBoundingClientRect();
-      if (rect.width < 1) return;
-      onCrosshairMove({ clientX: rect.left + ratio * rect.width, clientY: rect.top + rect.height / 2 });
-    }
-
-    function statHtml(label, value) {
-      return '<div class="stat"><span>' + label + '</span><b>' + value + '</b></div>';
-    }
-
-    function renderDetail() {
-      if (!selectedCode) return;
-      var quote = findQuote(selectedCode);
-      if (!quote) return;
-      var idx = -1;
-      for (var i = 0; i < INDICES.length; i++) {
-        if (INDICES[i].code === selectedCode) { idx = i; break; }
-      }
-      var candles = idx >= 0 ? state.candles[idx] || [] : [];
-      var minute = idx >= 0 ? state.minute[idx] || [] : [];
-      var pct = Number.isFinite(quote.pct) ? quote.pct : 0;
-      var accent = colorOf(pct);
-      var tint = tintOf(pct);
-
-      detailName.textContent = quote.label || quote.name || "--";
-      detailCode.textContent = codeLabel(quote.code);
-      detailPrice.textContent = fmtPrice(quote.price);
-      detailDelta.style.setProperty("--accent", accent);
-      detailDelta.style.setProperty("--tint", tint);
-      detailDelta.innerHTML = '<span class="pts">' + fmtPts(quote.change) + '</span><span class="pct">' + fmtPct(pct) + '</span>';
-      detailMode.textContent = mode === "line" ? "分时" : "15M K线";
-      var axis = mode === "line" ? axisLineHtml() : axisCandleHtml();
-      var legend = mode === "line"
-        ? '<div class="chart-legend"><span><i class="legend-dot"></i>价格</span><span><i class="legend-dot avg"></i>均价</span><span><i class="legend-dash"></i>昨收</span></div>'
-        : '';
-      var note = mode === "candle" && candles.length < 4
-        ? '<div class="chart-note">开盘后每 15 分钟生成一根 K 线</div>'
-        : '';
-      detailCanvas.innerHTML = chartFor(quote, candles, minute, true, "d") + legend + note;
-      detailAxis.innerHTML = axis;
-      refreshCrosshair();
-      detailStats.innerHTML =
-        statHtml("今开", fmtPrice(quote.open)) +
-        statHtml("昨收", fmtPrice(quote.previousClose)) +
-        statHtml("最高", fmtPrice(quote.high)) +
-        statHtml("最低", fmtPrice(quote.low)) +
-        statHtml("成交量", fmtVolume(quote.volume)) +
-        statHtml("成交额", fmtAmount(quote.amount)) +
-        statHtml("振幅", fmtPlainPct(quote.amplitude)) +
-        statHtml("时间", fmtQuoteTime(quote.quoteTime));
-    }
-
-    function renderAll() {
-      for (var i = 0; i < INDICES.length; i++) {
-        var quote = findQuote(INDICES[i].code);
-        if (quote) renderCard(quote, state.candles[i] || [], state.minute[i] || []);
-      }
-      if (selectedCode) renderDetail();
-    }
-
-    function syncModeUI() {
-      for (var i = 0; i < modeButtons.length; i++) {
-        var button = modeButtons[i];
-        var active = button.getAttribute("data-mode") === mode;
-        button.classList.toggle("active", active);
-        button.setAttribute("aria-pressed", active ? "true" : "false");
-      }
-      modeSub.textContent = dateLabel() + " · " + (mode === "line" ? "分时" : "15M");
-      modeHint.textContent = mode === "line" ? "实时分时" : "15 分钟 K 线";
-      if (selectedCode) renderDetail();
-    }
-
-    function setMode(next) {
-      if (next !== "line" && next !== "candle") return;
-      if (mode === next) return;
-      mode = next;
-      try { localStorage.setItem("atoll-astock-mode", mode); } catch (error) {}
-      document.body.classList.add("switching");
-      setTimeout(function () { document.body.classList.remove("switching"); }, 220);
-      syncModeUI();
-      renderAll();
-    }
-
-    function syncScaleUI() {
-      for (var i = 0; i < scaleButtons.length; i++) {
-        var button = scaleButtons[i];
-        var active = button.getAttribute("data-scale") === scale;
-        button.classList.toggle("active", active);
-        button.setAttribute("aria-pressed", active ? "true" : "false");
-      }
-      document.body.classList.toggle("scale-fit", scale === "fit");
-    }
-
-    function setScale(next) {
-      if (next !== "fixed" && next !== "fit") return;
-      if (scale === next) return;
-      scale = next;
-      try { localStorage.setItem("atoll-astock-scale", scale); } catch (error) {}
-      syncScaleUI();
-      renderAll();
-    }
-
-    function setPhase(phase, updatedAt) {
-      if (phase !== lastPhase) {
-        lastPhase = phase;
-        marketEl.textContent = phase || "—";
-        document.body.classList.toggle("live", phase === "交易中");
-      }
-      if (updatedAt) {
-        var date = new Date(updatedAt);
-        clockEl.textContent = date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
-        updatedEl.textContent = "更新于 " + date.toLocaleTimeString("zh-CN", { hour12: false });
-        modeSub.textContent = dateLabel() + " · " + (mode === "line" ? "分时" : "15M");
+    if (valid && kind === "candle") {
+      var candles = liveCandles(quote, normalizeCandles(getCandlesFor(idx.code)));
+      if (candles.length) {
+        hideNode(detailEmpty);
+        var cdomain = renderCandlesInto(detailKit, quote, candles, { fixed: true, large: true });
+        setPriceAxis(cdomain);
+        setAttr(detailPlotArea, "aria-label", detailChartAria(idx, quote, "candle", true));
+        return;
       }
     }
+    clearKit(detailKit);
+    setPriceAxis(null);
+    setText(detailEmpty, valid ? emptyChartText(kind) : "暂无数据");
+    showNode(detailEmpty);
+    setAttr(detailPlotArea, "aria-label", detailChartAria(idx, quote, kind, false));
+  }
+  function renderDetail() {
+    if (!selectedCode) return;
+    var i = indexOfCode(selectedCode);
+    if (i < 0) return;
+    var idx = INDICES[i];
+    var quote = findQuote(selectedCode);
+    var valid = validQuote(quote);
+    setText(detailName, idx.label);
+    setText(detailCode, codeLabel(idx.code));
+    setText(detailPrice, valid ? fmtPrice(quote.price) : "--");
+    setDir(detailQuote, valid ? directionOf(quote.pct) : "none");
+    var ptsText = "--";
+    var pctText = "--";
+    if (valid) {
+      if (Number.isFinite(quote.change)) ptsText = Number.isFinite(quote.pct) ? dirSymbol(quote.pct) + " " + fmtPts(quote.change) : fmtPts(quote.change);
+      if (Number.isFinite(quote.pct)) pctText = fmtPct(quote.pct);
+    }
+    setText(detailDeltaPts, ptsText);
+    setText(detailDeltaPct, pctText);
+    var prev = INDICES[(i + INDICES.length - 1) % INDICES.length];
+    var next = INDICES[(i + 1) % INDICES.length];
+    setAttr(detailPrev, "aria-label", "上一个指数：" + prev.label);
+    setAttr(detailNext, "aria-label", "下一个指数：" + next.label);
+    renderDetailChart(idx, quote, valid);
+    renderStats(quote, valid);
+  }
+  function syncLegend() {
+    legendLine.hidden = mode !== "line";
+    legendCandle.hidden = mode !== "candle";
+  }
+  function renderAll() {
+    syncLegend();
+    for (var i = 0; i < INDICES.length; i++) renderCard(cardNodes[INDICES[i].code]);
+    if (selectedCode) renderDetail();
+    if (selectedCode && crosshairRatio !== null && !detail.hidden) {
+      if (!showCrosshairAt(crosshairRatio)) hideCrosshair();
+    }
+  }
 
-    function apply(data) {
-      state.quotes = Array.isArray(data.quotes) ? data.quotes : [];
-      state.candles = Array.isArray(data.candles) ? data.candles : [];
-      state.minute = Array.isArray(data.minute) ? data.minute : [];
-      state.phase = data.phase || "";
-      state.updatedAt = data.updatedAt || 0;
-      setPhase(state.phase, state.updatedAt);
-      renderAll();
+  function syncModeUI() {
+    for (var i = 0; i < modeButtons.length; i++) {
+      var btn = modeButtons[i];
+      var pressed = btn.getAttribute("data-mode") === mode ? "true" : "false";
+      if (btn.getAttribute("aria-pressed") !== pressed) btn.setAttribute("aria-pressed", pressed);
+    }
+  }
+  function syncScaleUI() {
+    for (var i = 0; i < scaleButtons.length; i++) {
+      var btn = scaleButtons[i];
+      var pressed = btn.getAttribute("data-scale") === scale ? "true" : "false";
+      if (btn.getAttribute("aria-pressed") !== pressed) btn.setAttribute("aria-pressed", pressed);
+    }
+  }
+  function syncStatusUI() {
+    var anyValid = INDICES.some(function (idx) { return validQuote(findQuote(idx.code)); });
+    var pillText, updatedText, live = false;
+    var loading = !state.loaded && !state.failedOnce;
+    if (loading) {
+      pillText = "加载中";
+      updatedText = "等待数据";
+    } else if (!state.online) {
+      pillText = "离线";
+      updatedText = state.loaded && state.updatedAt > 0 ? "连接中断 · 显示 " + fmtTimeHMS(state.updatedAt) + " 数据" : "连接中断 · 正在重试";
+    } else {
+      pillText = anyValid ? (state.phase || "—") : "暂无数据";
+      updatedText = anyValid && state.updatedAt > 0 ? "更新于 " + fmtTimeHMS(state.updatedAt) : "等待数据";
+      live = anyValid && state.phase === "交易中";
+    }
+    setText(marketText, pillText);
+    if (marketEl.classList.contains("live") !== live) marketEl.classList.toggle("live", live);
+    setText(clockEl, state.updatedAt > 0 ? fmtTimeHM(state.updatedAt) : "--:--");
+    setText(updatedEl, updatedText);
+    setText(modeHint, mode === "line" ? "实时分时" : "15分钟K线");
+    setText(modeSub, fmtDateMD(state.updatedAt) + " · " + (mode === "line" ? "分时" : "15M"));
+    var busy = loading ? "true" : "false";
+    if (grid.getAttribute("aria-busy") !== busy) grid.setAttribute("aria-busy", busy);
+  }
 
-      if (pendingDetail) {
-        if (findQuote(pendingDetail)) openDetail(pendingDetail);
+  function animateCharts() {
+    if (prefersReduced() || typeof Element === "undefined" || !Element.prototype.animate) return;
+    var nodes = [];
+    for (var i = 0; i < INDICES.length; i++) {
+      var refs = cardNodes[INDICES[i].code];
+      if (refs && !refs.body.hidden) nodes.push(refs.spark);
+    }
+    if (selectedCode && !detail.hidden) nodes.push(plotStack);
+    var timing = { duration: 120, easing: "cubic-bezier(.2,.8,.2,1)" };
+    for (var n = 0; n < nodes.length; n++) {
+      try { nodes[n].animate([{ opacity: 0 }, { opacity: 1 }], timing); } catch (error) {}
+    }
+  }
+  function setMode(next) {
+    if (next !== "line" && next !== "candle") return;
+    if (next === mode) return;
+    mode = next;
+    try { localStorage.setItem("atoll-astock-mode", mode); } catch (error) {}
+    hideCrosshair();
+    previewCrosshairPending = null;
+    syncModeUI();
+    syncStatusUI();
+    renderAll();
+    animateCharts();
+  }
+  function setScale(next) {
+    if (next !== "fixed" && next !== "fit") return;
+    if (next === scale) return;
+    scale = next;
+    try { localStorage.setItem("atoll-astock-scale", scale); } catch (error) {}
+    syncScaleUI();
+    renderAll();
+  }
+  function announceSwitch() {
+    if (!selectedCode) return;
+    var idx = INDICES[indexOfCode(selectedCode)];
+    if (!idx) return;
+    var quote = findQuote(selectedCode);
+    var text;
+    if (!validQuote(quote)) text = "已切换到 " + idx.label + "，暂无行情";
+    else if (Number.isFinite(quote.pct)) text = "已切换到 " + idx.label + "，现价 " + fmtPrice(quote.price) + "，" + dirWord(quote.pct) + " " + Math.abs(quote.pct).toFixed(2) + "%";
+    else text = "已切换到 " + idx.label + "，现价 " + fmtPrice(quote.price);
+    liveAnnouncer.textContent = text;
+  }
+
+  function hideCrosshair() {
+    crosshairRatio = null;
+    if (!crosshairLayer.hidden) crosshairLayer.hidden = true;
+    if (crosshairLayer.classList.contains("visible")) crosshairLayer.classList.remove("visible");
+  }
+  function textSpan(cls, text) {
+    var s = document.createElement("span");
+    if (cls) s.className = cls;
+    s.textContent = text;
+    return s;
+  }
+  function clearNode(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+  function showCrosshairAt(ratio) {
+    if (!selectedCode || detail.hidden) return false;
+    var idx = INDICES[indexOfCode(selectedCode)];
+    if (!idx) return false;
+    var quote = findQuote(selectedCode);
+    if (!validQuote(quote)) return false;
+    var W = 552, H = 86;
+    var r = Math.min(1, Math.max(0, Number.isFinite(ratio) ? ratio : 0));
+    var xUnit = 0, yUnit = 0;
+    var tipNodes = [];
+    if (mode === "line") {
+      var series = buildSeries(quote);
+      if (!series.length) return false;
+      var targetT = r * 240;
+      var best = null, bestD = Infinity;
+      for (var i = 0; i < series.length; i++) {
+        var dist = Math.abs(series[i].t - targetT);
+        if (dist <= bestD) { bestD = dist; best = series[i]; }
+      }
+      if (!best) return false;
+      var vals = [];
+      for (var vi = 0; vi < series.length; vi++) vals.push(series[vi].price);
+      var domain = computeDomain(vals, quote.previousClose);
+      xUnit = (best.t / 240) * W;
+      yUnit = yForPrice(best.price, domain, H);
+      var prevClose = Number.isFinite(quote.previousClose) && quote.previousClose > 0 ? quote.previousClose : NaN;
+      var pct = Number.isFinite(prevClose) ? (best.price / prevClose - 1) * 100 : NaN;
+      var tdir = directionOf(pct);
+      var line1 = document.createElement("span");
+      line1.className = "tip-line";
+      line1.appendChild(textSpan("tip-time", best.label));
+      line1.appendChild(document.createTextNode("  "));
+      line1.appendChild(textSpan("tip-price dir-" + tdir, fmtPrice(best.price)));
+      line1.appendChild(document.createTextNode("  "));
+      line1.appendChild(textSpan("tip-pct dir-" + tdir, Number.isFinite(pct) ? fmtPct(pct) : "--"));
+      var volText = best.volDelta > 0 ? fmtVolume(best.volDelta) : "0 手";
+      var line2 = document.createElement("span");
+      line2.className = "tip-line tip-sub";
+      line2.appendChild(textSpan("tip-label", "均价"));
+      line2.appendChild(document.createTextNode(" "));
+      line2.appendChild(textSpan("tip-val", fmtPrice(best.avg)));
+      line2.appendChild(document.createTextNode("  "));
+      line2.appendChild(textSpan("tip-label", "量"));
+      line2.appendChild(document.createTextNode(" "));
+      line2.appendChild(textSpan("tip-val", volText));
+      tipNodes = [line1, line2];
+    } else {
+      var candles = liveCandles(quote, normalizeCandles(getCandlesFor(idx.code)));
+      if (!candles.length) return false;
+      var bestI = 0, bestDist = Infinity;
+      for (var k = 0; k < candles.length; k++) {
+        var d = Math.abs((candles[k].slot + 0.5) / 16 - r);
+        if (d <= bestDist) { bestDist = d; bestI = k; }
+      }
+      var candle = candles[bestI];
+      var highs = [], lows = [];
+      for (var j = 0; j < candles.length; j++) { highs.push(candles[j].high); lows.push(candles[j].low); }
+      var cdomain = computeDomain(highs.concat(lows), quote.previousClose);
+      xUnit = ((candle.slot + 0.5) / 16) * W;
+      yUnit = yForPrice(candle.close, cdomain, H);
+      var cPrev = Number.isFinite(quote.previousClose) && quote.previousClose > 0 ? quote.previousClose : NaN;
+      var cPct = Number.isFinite(cPrev) ? (candle.close / cPrev - 1) * 100 : NaN;
+      var cdir = directionOf(cPct);
+      var cLine1 = document.createElement("span");
+      cLine1.className = "tip-line";
+      cLine1.appendChild(textSpan("tip-time", slotStartLabel(candle.slot)));
+      cLine1.appendChild(document.createTextNode("  "));
+      cLine1.appendChild(textSpan("tip-plain", "收"));
+      cLine1.appendChild(document.createTextNode(" "));
+      cLine1.appendChild(textSpan("tip-price dir-" + cdir, fmtPrice(candle.close)));
+      cLine1.appendChild(document.createTextNode("  "));
+      cLine1.appendChild(textSpan("tip-pct dir-" + cdir, Number.isFinite(cPct) ? fmtPct(cPct) : "--"));
+      var cLine2 = textSpan("tip-line tip-sub", "开 " + fmtPrice(candle.open) + "  高 " + fmtPrice(candle.high) + "  低 " + fmtPrice(candle.low));
+      var cLine3 = textSpan("tip-line tip-sub", "量 " + (candle.volume > 0 ? fmtVolume(candle.volume) : "0 手"));
+      tipNodes = [cLine1, cLine2, cLine3];
+    }
+    clearNode(crosshairTip);
+    for (var n = 0; n < tipNodes.length; n++) crosshairTip.appendChild(tipNodes[n]);
+    crosshairLayer.hidden = false;
+    if (!crosshairLayer.classList.contains("visible")) crosshairLayer.classList.add("visible");
+    var plotRect = detailPlotArea.getBoundingClientRect();
+    var stackRect = plotStack.getBoundingClientRect();
+    var plotW = plotRect.width || W;
+    var plotH = plotRect.height || H;
+    var stackW = stackRect.width || plotW;
+    var stackH = stackRect.height || 106;
+    var xPx = (xUnit / W) * plotW;
+    var yPx = (yUnit / H) * plotH;
+    var tipW = crosshairTip.offsetWidth;
+    var tipH = crosshairTip.offsetHeight;
+    var left = xPx + 12;
+    if (left + tipW > stackW) left = xPx - 12 - tipW;
+    left = Math.max(0, Math.min(left, Math.max(0, stackW - tipW)));
+    var top = yPx - 12 - tipH;
+    if (top < 0) top = yPx + 12;
+    top = Math.max(0, Math.min(top, Math.max(0, stackH - tipH)));
+    crosshairLine.style.left = xPx.toFixed(1) + "px";
+    crosshairH.style.top = yPx.toFixed(1) + "px";
+    crosshairDot.style.left = xPx.toFixed(1) + "px";
+    crosshairDot.style.top = yPx.toFixed(1) + "px";
+    crosshairTip.style.left = left.toFixed(1) + "px";
+    crosshairTip.style.top = top.toFixed(1) + "px";
+    crosshairRatio = r;
+    return true;
+  }
+  function onPlotPointer(event) {
+    if (!selectedCode || detail.hidden) return;
+    var rect = plotStack.getBoundingClientRect();
+    if (rect.width < 1) return;
+    var ratio = (event.clientX - rect.left) / rect.width;
+    ratio = Math.min(1, Math.max(0, ratio));
+    previewCrosshairPending = null;
+    if (!showCrosshairAt(ratio)) hideCrosshair();
+  }
+
+  function openDetail(code, sourceCard) {
+    var idx = INDICES[indexOfCode(code)];
+    if (!idx || !validQuote(findQuote(code))) return;
+    selectedCode = code;
+    lastCard = sourceCard || null;
+    shell.setAttribute("inert", "");
+    if ("inert" in shell) shell.inert = true;
+    shell.setAttribute("aria-hidden", "true");
+    detail.hidden = false;
+    detail.setAttribute("aria-hidden", "false");
+    detail.setAttribute("aria-modal", "true");
+    hideCrosshair();
+    renderDetail();
+    try { detail.focus({ preventScroll: true }); } catch (error) { detail.focus(); }
+    if (previewCrosshairPending !== null) {
+      if (showCrosshairAt(previewCrosshairPending)) previewCrosshairPending = null;
+    }
+  }
+  function closeDetail() {
+    if (selectedCode === null && detail.hidden) return;
+    var closingCode = selectedCode;
+    detail.hidden = true;
+    detail.setAttribute("aria-hidden", "true");
+    selectedCode = null;
+    hideCrosshair();
+    previewCrosshairPending = null;
+    pendingDetail = null;
+    shell.removeAttribute("inert");
+    if ("inert" in shell) shell.inert = false;
+    shell.removeAttribute("aria-hidden");
+    var target = null;
+    if (lastCard && document.contains(lastCard) && !lastCard.disabled) target = lastCard;
+    else if (closingCode && cardNodes[closingCode] && !cardNodes[closingCode].btn.disabled) target = cardNodes[closingCode].btn;
+    else if (topModeButtons.length) target = topModeButtons[0];
+    lastCard = null;
+    if (target) {
+      try { target.focus({ preventScroll: true }); } catch (error) { target.focus(); }
+    }
+  }
+  function stepDetail(delta) {
+    if (!selectedCode) return;
+    var cur = indexOfCode(selectedCode);
+    if (cur < 0) return;
+    var next = INDICES[(cur + delta + INDICES.length) % INDICES.length];
+    selectedCode = next.code;
+    hideCrosshair();
+    previewCrosshairPending = null;
+    renderDetail();
+    announceSwitch();
+  }
+  function getTrapFocusables() {
+    return [detailPrev, detailNext, detailModeLine, detailModeCandle, detailClose].filter(function (node) {
+      return node && !node.disabled && !node.hidden;
+    });
+  }
+  function trapTab(event) {
+    var list = getTrapFocusables();
+    if (!list.length) {
+      event.preventDefault();
+      detail.focus({ preventScroll: true });
+      return;
+    }
+    var active = document.activeElement;
+    var idx = list.indexOf(active);
+    if (idx === -1) {
+      event.preventDefault();
+      (event.shiftKey ? list[list.length - 1] : list[0]).focus({ preventScroll: true });
+      return;
+    }
+    if (!event.shiftKey && idx === list.length - 1) {
+      event.preventDefault();
+      list[0].focus({ preventScroll: true });
+    } else if (event.shiftKey && idx === 0) {
+      event.preventDefault();
+      list[list.length - 1].focus({ preventScroll: true });
+    }
+  }
+  function onKeyDown(event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    var target = event.target;
+    if (target) {
+      var tag = target.tagName ? String(target.tagName).toLowerCase() : "";
+      if (tag === "input" || tag === "textarea" || tag === "select" || target.isContentEditable) return;
+    }
+    var open = !!selectedCode && !detail.hidden;
+    if (event.key === "Escape") {
+      if (open) { event.preventDefault(); closeDetail(); }
+      return;
+    }
+    if (open) {
+      if (event.key === "Tab") { trapTab(event); return; }
+      if (event.key === "ArrowLeft") { event.preventDefault(); stepDetail(-1); return; }
+      if (event.key === "ArrowRight") { event.preventDefault(); stepDetail(1); return; }
+    }
+    if (event.key === "1") { event.preventDefault(); setMode("line"); }
+    else if (event.key === "2") { event.preventDefault(); setMode("candle"); }
+  }
+
+  function applyData(data) {
+    var incomingQuotes = Array.isArray(data.quotes) ? data.quotes : [];
+    var incomingOnline = data.online !== false;
+    state.quotes = incomingQuotes;
+    state.candles = Array.isArray(data.candles) ? data.candles : [];
+    state.minute = Array.isArray(data.minute) ? data.minute : [];
+    state.phase = typeof data.phase === "string" ? data.phase : "";
+    var ts = Number(data.updatedAt);
+    state.updatedAt = Number.isFinite(ts) && ts > 0 ? ts : 0;
+    var hasQuotes = incomingQuotes.some(validQuote);
+    state.online = incomingOnline;
+    if (incomingOnline || hasQuotes) {
+      state.loaded = true;
+      state.failedOnce = false;
+    } else if (!state.loaded) {
+      state.failedOnce = true;
+      liveAnnouncer.textContent = "行情连接中断，正在重试";
+    }
+    if ((incomingOnline || hasQuotes) && (liveAnnouncer.textContent === "正在加载行情" || liveAnnouncer.textContent === "行情连接中断，正在重试")) liveAnnouncer.textContent = "";
+    syncStatusUI();
+    renderAll();
+    if (pendingDetail) {
+      var code = pendingDetail;
+      if (validQuote(findQuote(code))) {
         pendingDetail = null;
-      }
-      if (debugCrosshair && selectedCode) {
-        requestAnimationFrame(function () { showCrosshairAt(Number(debugCrosshair)); });
+        openDetail(code, null);
       }
     }
-
-    function offline() {
-      if (lastPhase !== "离线") {
-        lastPhase = "离线";
-        marketEl.textContent = "离线";
-        document.body.classList.remove("live");
-        updatedEl.textContent = "正在连接…";
-      }
+  }
+  function handleOffline() {
+    state.online = false;
+    if (!state.loaded) {
+      state.failedOnce = true;
+      liveAnnouncer.textContent = "行情连接中断，正在重试";
     }
-
-    function openDetail(code) {
-      selectedCode = code;
-      lastCard = cards[code] ? cards[code].el : null;
-      detail.classList.add("open");
-      detail.setAttribute("aria-hidden", "false");
-      renderDetail();
-      detailCard.focus({ preventScroll: true });
-      detailClose.blur();
+    syncStatusUI();
+    if (!state.loaded) renderAll();
+  }
+  async function poll() {
+    var data = null;
+    var ok = false;
+    try {
+      var response = await fetch("/data", { cache: "no-store" });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      data = await response.json();
+      if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("invalid payload");
+      ok = true;
+    } catch (error) {
+      ok = false;
     }
-
-    function closeDetail() {
-      detail.classList.remove("open");
-      detail.setAttribute("aria-hidden", "true");
-      selectedCode = null;
-      hideCrosshair();
-      if (lastCard) lastCard.focus({ preventScroll: true });
+    if (ok) {
+      try { applyData(data); } catch (error) { handleOffline(); }
+    } else {
+      handleOffline();
     }
-
-    function poll() {
-      fetch("/data", { cache: "no-store" })
-        .then(function (response) {
-          if (!response.ok) throw new Error("HTTP " + response.status);
-          return response.json();
-        })
-        .then(apply)
-        .catch(offline)
-        .then(function () { setTimeout(poll, 3000); });
-    }
-
-    function boot() {
-      for (var i = 0; i < INDICES.length; i++) makeCard(INDICES[i], i);
-      syncModeUI();
-      syncScaleUI();
-      for (var j = 0; j < modeButtons.length; j++) {
-        modeButtons[j].addEventListener("click", function (event) {
-          setMode(event.currentTarget.getAttribute("data-mode"));
-        });
-      }
-      for (var k = 0; k < scaleButtons.length; k++) {
-        scaleButtons[k].addEventListener("click", function (event) {
-          setScale(event.currentTarget.getAttribute("data-scale"));
-        });
-      }
-      detailClose.addEventListener("click", closeDetail);
-      detail.addEventListener("click", function (event) {
-        if (event.target === detail) closeDetail();
-      });
-      detailCanvas.addEventListener("pointermove", onCrosshairMove);
-      detailCanvas.addEventListener("pointerleave", hideCrosshair);
-      document.addEventListener("keydown", function (event) {
-        if (event.key === "Escape") closeDetail();
-        else if (event.key === "1") setMode("line");
-        else if (event.key === "2") setMode("candle");
-      });
-      poll();
-    }
-
-    function reportViewport() {
-      var viewport = window.visualViewport;
-      var query = "/viewport?h=" + window.innerHeight
-        + "&w=" + window.innerWidth
-        + "&vh=" + (viewport ? viewport.height : 0)
-        + "&dpr=" + (window.devicePixelRatio || 1);
-      fetch(query, { cache: "no-store" }).catch(function () {});
-    }
-
-    boot();
+    window.setTimeout(poll, POLL_MS);
+  }
+  function reportViewport() {
+    if (params.has("preview")) return;
+    var viewport = window.visualViewport;
+    var query = "/viewport?h=" + window.innerHeight + "&w=" + window.innerWidth + "&vh=" + (viewport ? viewport.height : 0) + "&dpr=" + (window.devicePixelRatio || 1);
+    try { fetch(query, { cache: "no-store" }).catch(function () {}); } catch (error) {}
+  }
+  function onResize() {
     reportViewport();
-    window.addEventListener("resize", reportViewport);
-  })();
-  </script>
+    if (selectedCode && crosshairRatio !== null && !detail.hidden) {
+      if (!showCrosshairAt(crosshairRatio)) hideCrosshair();
+    }
+  }
+
+  function boot() {
+    for (var i = 0; i < INDICES.length; i++) buildCard(INDICES[i], i);
+    detailKit = buildChartKit(detailPlotSvg, detailVolSvg, { W: 552, H: 86, VH: 18, large: true, areaId: "area-detail", lineBars: 241 });
+    syncModeUI();
+    syncScaleUI();
+    syncLegend();
+    syncStatusUI();
+    for (var m = 0; m < modeButtons.length; m++) {
+      (function (btn) {
+        btn.addEventListener("click", function () { setMode(btn.getAttribute("data-mode")); });
+      })(modeButtons[m]);
+    }
+    for (var s = 0; s < scaleButtons.length; s++) {
+      (function (btn) {
+        btn.addEventListener("click", function () { setScale(btn.getAttribute("data-scale")); });
+      })(scaleButtons[s]);
+    }
+    detailPrev.addEventListener("click", function () { stepDetail(-1); });
+    detailNext.addEventListener("click", function () { stepDetail(1); });
+    detailClose.addEventListener("click", closeDetail);
+    plotStack.addEventListener("pointermove", onPlotPointer);
+    plotStack.addEventListener("pointerdown", onPlotPointer);
+    plotStack.addEventListener("pointerleave", function () {
+      previewCrosshairPending = null;
+      hideCrosshair();
+    });
+    window.addEventListener("blur", function () {
+      previewCrosshairPending = null;
+      hideCrosshair();
+    });
+    window.addEventListener("resize", onResize);
+    document.addEventListener("keydown", onKeyDown);
+    reportViewport();
+    poll();
+  }
+
+  boot();
+})();
+</script>
 </body>
 </html>

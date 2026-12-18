@@ -1,57 +1,46 @@
 # Atoll A股 Tab · atoll-astock
 
-An A-share market dashboard for [Atoll](https://github.com/Ebullioscopic/Atoll)'s expanded notch. It registers an **A股** tab with live SSE Composite, STAR 50 and ChiNext quotes, intraday sparklines, 15-minute candlesticks and a hover/crosshair detail view. Node.js serves a local-only dashboard that Atoll embeds; no Electron and no build step.
+An A-share market dashboard for [Atoll](https://github.com/Ebullioscopic/Atoll)'s expanded notch: live SSE Composite, STAR 50 and ChiNext cards, professional intraday / 15-minute K-line charts, and a full-height crosshair detail view. Node.js serves a local-only dashboard that Atoll embeds; no Electron, no build step, no external assets.
 
-> **Notch geometry:** `tab.preferredHeight` is the **NotchShape height**, not the page height. This extension asks for a 228pt shape (48pt tab bar + 168pt page + 12pt notch bottom padding); Atoll adds its 28pt shadow padding and sizes the open window to 256pt.
+> **v2.0 · 260pt high-screen redesign.** The 168pt compromise is gone. The tab requests a **320pt NotchShape** (`tab.preferredHeight=320`) with a **260pt page** (`webContent.preferredHeight=260`), rendered at the real **638 × 260** viewport. This version requires the Atoll host changes in [PR #1009](https://github.com/Ebullioscopic/Atoll/pull/1009) (adaptive extension window + AppKit web mask); there is no compatibility fallback to the old 168pt layout.
 
-把 **上证 / 科创50 / 创业板** 做成 Atoll 展开态里的 **A股 tab**：收起刘海完全不显示，展开后点 A股，看到三张实时行情卡，可在 **分时曲线 / 15 分钟 K 线** 间切换，点卡片还能打开详情。
+![A股 260pt 分时主界面](preview.png)
 
-按同花顺的规则做：**卡片和详情都默认固定全天时间轴（09:30–15:00）**，卡片保留 `全天 / 自适应` 切换；详情白色价格线 + 黄色均价 + 量柱 + 悬停十字线，K 线作为第二视图。A股 tab 请求 **228pt 的 NotchShape**（tab bar ~48pt + 内容 168pt + 底部 notch padding 12pt）；Atoll 额外留 28pt 阴影，展开窗口 256pt。web 精确使用 **168pt**，宿主用 AppKit 容器 mask 做 22pt 圆角裁剪，页面 stage 用同样的 22pt。
+![A股 260pt 全屏分时详情](preview-detail.png)
 
-![实时分时面板](preview.png)
+![A股 260pt 全屏 K 线详情](preview-kline.png)
 
-点卡片打开的详情层：
+## 高度契约
 
-![指数详情](preview-detail.png)
+```text
+NotchShape 320 = tab bar ~48 + page 260 + notch bottom padding 12
+Window     342 = shape 320 + standard shadow 18 + 4pt screen bleed   (physical notch)
+Window     344 = shape 320 + standard shadow 18 + 6pt top offset      (Dynamic Island)
+```
 
-## 设计说明
+- `tab.preferredHeight` is the **NotchShape height**, not the page height. Atoll clamps it to `[baseSize.height, baseSize.height + statsAdditionalRowHeight]` = `[200, 332]` on standard layouts.
+- Standard bottom shadow padding is **18pt**; minimalistic is 12pt. There is no 28pt shadow and no 348pt window target.
+- The page itself is exactly `638 × 260` at the current tab width; the tab bar, bottom padding and host shadow are outside the web view. The CSS does not re-subtract them.
+- The window follows the requested shape adaptively: `currentView`, extension payload arrival and `selectedExtensionExperienceID` all trigger a resize in the host PR.
 
-- 三张等宽卡片，横向排列，和 Atoll Stats 一致。
-- 顶部：日期（12/18）+ 状态胶囊（交易中 / 午间休市 / 已收盘）+ 更新时间。
-- 卡片：名称 / 代码、现价、涨跌点数与百分比、全天分时迷你图或 K 线；底部 09:30 / 11:30·13:00 / 15:00 三个刻度。
-- 分时：白色价格线 + 黄色均价 + 蓝色渐变面积 + 昨收虚线 + 量柱；末点跟随现价 3 秒更新。
-- K 线：15 分钟实体 + 影线 + 量柱，红涨绿跌；最后一根 K 线也会跟随现价更新。
-- 详情：固定全天时间轴，带 10:30 / 14:00 刻度和午休分隔线；悬停显示时间 / 价格 / 涨跌幅，K 线显示开高低收。
-- 详情数据：4×2 数据卡包含今开 / 昨收 / 最高 / 最低 / 成交量 / 成交额 / 振幅 / 时间。
-- 整体透明背景，玻璃卡片贴合刘海黑色底；hover 有轻微上浮和描边提亮。
-- 数据：行情 3 秒、分时/K 线数据 30 秒（非交易时段自动降频）。
+## 设计方向 · Obsidian Tape
 
-## 交互
+借鉴专业行情终端的层级与读图效率，不复制品牌：
 
-- 右上角 **分时 / K线** 切换，快捷键 `1` / `2`；旁边 **全天 / 自适应** 只切卡片尺度，默认全天。
-- 详情内移动鼠标看十字线；`Esc`、点背景或右上角 × 关闭。
-- 点任意卡片打开详情；`Esc`、点背景或右上角 × 关闭。
-- 详情分时始终固定全天时间轴；卡片默认也固定，`自适应` 只作为小尺寸下的可读性备选。
+- **价格是主角**：卡片 30px 现价，详情 36px 现价；涨跌用红涨绿跌，同时带 `▲/▼/—`、正负号和文字 aria-label，不靠颜色单一编码。
+- **固定全天时间轴**：分时固定 09:30–15:00（午休压缩到 50% 分隔线）；卡片可切 `全天 / 自适应`，详情永远固定全天。
+- **三卡布局**：198×176 三张指数卡（间距 10px）：名称/代码、30px 现价、涨跌、白价黄均线 + 面积 + 量柱、迷你时间轴；K 线用 16 个 15 分钟槽。
+- **全屏详情**：覆盖整个 638×260，而不是居中弹窗。大价格、主图（552×86）、成交量（552×18）、右侧价格轴、5 个时间刻度、4×2 八项数据（今开/昨收/最高/最低/成交量/成交额/振幅/时间）。
+- **十字线**：详情内指针移动显示贯穿主图与量区的竖线、水平线、吸附点；分时 tooltip 含时间/价格/涨跌幅/均价/量，K 线含开高低收/量；自动翻转并夹在绘图区内。
+- **键盘与焦点**：`1` / `2` 切分时/K线；详情内 `←` / `→` 循环切换上证 → 科创50 → 创业板；`Esc` / × 关闭并恢复来源卡片焦点；Tab/Shift+Tab 在详情内循环；背景 `inert`。
+- **状态完整**：加载 skeleton、交易中、午间休市、已收盘、未开盘/休市、空数据、单指数缺图、断线保留旧数据并冻结时间、恢复原位更新；轮询不重建 DOM、不闪烁。
+- **可访问性**：系统字体、最小 10px、tabular-nums、正文/次要/三级文本在合成底色上的对比度目标 ≥4.5:1；`role=dialog`、`aria-modal`、`aria-live`、`role=img` 动态图表标签、focus-visible、`prefers-reduced-motion`。
 
-## 架构
-
-不是把整页塞进 Atoll 的 20 KB WebView：
-
-- `index.js` 启动一个只监听 `127.0.0.1` 的本地 HTTP 面板（随机端口）。
-- A股 tab 请求 **228pt 的 NotchShape**，web 内容 **168pt**：228 shape = tab bar ~48pt + 内容 168pt + notch 底部 padding 12pt；Atoll 窗口 = 228 shape + 28pt 阴影 = 256pt。之前错误地把 shape 请求成 200pt，同时内容实际占 228pt，撑掉了 28pt 阴影 padding；改为请求 228 后圆角、footer 和阴影同时保留。
-- 168pt 下卡片通过 `@media (max-height: 200px)` 压缩 padding/价格/图表，sparkline 与 footer 完整；详情通过 `@media (max-height: 240px)` 使用 74pt 图表 + 紧凑 8 项数据。
-- A股 tab 的 `webContent` 只放一个 meta refresh，导航到本地面板；面板需要 `allowLocalhostRequests`。
-- 面板页面每 3 秒 `fetch('/data')`；数据里同时带行情、15 分钟 OHLC 和分钟分时，页面只重画 SVG，不重载 WebView。
-- Atoll RPC 只负责注册 / 移除 tab；不参与每次行情刷新。
-
-这样 tab 页面不闪、不重载，分时和 K 线都能画得比内联 HTML 更精细。
-
-## 宿主侧说明
-
-- Atoll 目前把 `notchSilhouette` 画在内容大小的 `NotchLayout` 背景上，而不是一个固定的外层 mask；因此扩展必须按 shape 高度正确申报 `tab.preferredHeight`，内容也要控制在该 shape 内。
-- 宿主侧更彻底的修复是把「外壳形状/窗口高度」与内容解耦：窗口按请求的 shape + shadow 自适应，内容只能被裁不能改变外壳。宿主 PR [#1009](https://github.com/Ebullioscopic/Atoll/pull/1009) 跟踪 AppKit 容器 mask 与窗口高度跟随。
+完整规范、预算表、tokens 与验收清单见 [docs/DESIGN.md](docs/DESIGN.md)。
 
 ## 运行
+
+需要 Node.js ≥ 22 与带 PR #1009 的 Atoll 测试构建（本机测试安装为 `/Applications/Atoll-Fix.app`）。
 
 ```bash
 git clone https://github.com/iuin8/atoll-astock.git
@@ -59,37 +48,53 @@ cd atoll-astock
 npm start
 ```
 
-启动日志会打印本地面板地址，例如：
+启动日志会打印只监听 `127.0.0.1` 的预览地址：
 
 ```text
-[15:15:37] 启动 A股 tab（展开刘海查看 K 线） · 设计预览 http://127.0.0.1:<port>/?preview=1
-[15:15:37] A股 K线面板已注册
+[16:23:14] 启动 A股 tab（展开刘海查看 K 线） · 设计预览 http://127.0.0.1:<port>/?preview=1
+[16:23:16] A股 K线面板已注册
 ```
 
-把日志里的预览地址直接在浏览器打开（已带 `?preview=1`）就是黑底效果；tab 自己是透明底，贴合刘海。改 `dashboard.html` 后重启进程即可。
-
-Atoll 设置 → Extensions 需要开：
+Atoll 设置 → Extensions 需要开启：
 
 1. **Enable third-party extensions**
 2. **Allow extension notch experiences**
 3. **Show extension tabs**
-4. **Allow interactive web content**（分时/K线面板需要）
+4. **Allow interactive web content**
 
-展开刘海后，A股 tab 是最右侧那个趋势线图标（Atoll tab 只显示图标，不显示文字）：
+A股 tab 是 tab bar 最右侧的趋势线图标：
 
 ![A股 tab 位置](tab-location.png)
 
-点一次后想让它成为悬停展开的默认页，在 Atoll 设置里搜 **Open to**，选 **Remember last tab**。
+## 测试
+
+```bash
+npm test
+```
+
+- 纯函数与数据契约：`lib/market.js`（行情时间阶段、分钟解析、16 槽 K 线聚合、格式化）；服务端分桶为 0–15，11:30 归 7、15:00 归 15，不再产生 18 个边界桶。
+- 静态契约：无高度断点/旧 168/200 hack、无外链资源、无 `innerHTML` 行情注入、最小字号、ARIA/IDs/landmarks、脚本可解析、无新增 npm 依赖。
+- 运行时（本机 Chrome headless，缺 Chrome 时优雅 skip）：638×260@2x 卡片/详情几何、分时/K线、十字线、键盘与 focus trap、状态与离线恢复、560/760 响应式、0 应用 console error。
+- 独立评审报告：[docs/REVIEW.md](docs/REVIEW.md)。
+
+## 架构
+
+- `index.js`：本地 HTTP 面板（随机端口）+ Atoll localhost:9020 JSON-RPC WebSocket；行情/分时/K 线抓取、缓存与 `/data` 快照。
+- `lib/market.js`：纯市场逻辑（含腾讯字段解析/16 槽聚合），供服务端与 `node:test` 共用。
+- `lib/state.js`：纯状态迁移与 `/data` 快照（online/lastSuccessAt/lastError、失败保留旧图）。
+- `dashboard.html`：单文件原生 UI（HTML/CSS/JS/SVG），无外部资源。
+- 数据：腾讯行情 `qt.gtimg.cn`（GBK，3 秒、非交易时段降频）；分时 `web.ifzq.gtimg.cn`（30 秒；服务端聚合 15 分钟 OHLC/量）。仅作展示，不构成投资建议。
+- `/data` 契约：`{ phase, updatedAt, lastSuccessAt, online, lastError, quotes[], candles[], minute[] }`；`minute[i] = [HHmm, price, cumulativeVolume]`；`candles[i] = { slot, open, high, low, close, volume }`，`slot` 为 0–15。
 
 ## 开机常驻（可选）
 
-launchd 不读 shell 的 PATH，所以要写 Node 的绝对路径。先确认：
+launchd 不读 shell 的 PATH，需要 Node 的绝对路径：
 
 ```bash
-which node   # 记下绝对路径，例如 /opt/homebrew/bin/node
+which node   # 例如 /opt/homebrew/bin/node
 ```
 
-创建 `~/Library/LaunchAgents/com.fa.atoll-astock.plist`（把 `REPLACE_WITH_NODE_BIN` 和 `REPLACE_WITH_REPO_PATH` 换成你的实际路径）：
+创建 `~/Library/LaunchAgents/com.fa.atoll-astock.plist`（替换 `REPLACE_WITH_NODE_BIN` 与 `REPLACE_WITH_REPO_PATH`）：
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -102,6 +107,7 @@ which node   # 记下绝对路径，例如 /opt/homebrew/bin/node
     <string>REPLACE_WITH_NODE_BIN</string>
     <string>REPLACE_WITH_REPO_PATH/index.js</string>
   </array>
+  <key>WorkingDirectory</key><string>REPLACE_WITH_REPO_PATH</string>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>StandardOutPath</key><string>/tmp/atoll-astock.log</string>
@@ -124,15 +130,20 @@ rm ~/Library/LaunchAgents/com.fa.atoll-astock.plist
 
 ## 文件
 
-- `index.js`：行情抓取、RPC、本地面板服务
-- `dashboard.html`：A股面板 UI（HTML/CSS/SVG，无外部依赖）
-- `preview.png`：分时视图
-- `preview-detail.png`：点卡片后的详情层
-- `preview-kline.png`：K 线视图
-- `tab-location.png`：A股 tab 在 Atoll tab bar 里的位置
+- `index.js`：行情、RPC、本地面板与 RPC 注册
+- `lib/market.js`：纯函数与 16 槽 K 线聚合
+- `lib/state.js`：在线/离线状态与快照纯函数
+- `dashboard.html`：260pt 高屏 UI
+- `docs/DESIGN.md`：设计规范与验收清单
+- `docs/REVIEW.md`：独立评审报告
+- `test/`：node:test 与 Chrome headless 验收测试
+- `preview.png` / `preview-detail.png` / `preview-kline.png`
+- `ROADMAP.md` / `CHANGELOG.md` / `LICENSE`（MIT）
 
-## 数据
+## 已知边界
 
-- 行情：腾讯 `qt.gtimg.cn`，GBK，3 秒
-- 分时 / K 线：腾讯分时 `web.ifzq.gtimg.cn`，1 分钟价格 + 累计成交量聚合 15 分钟 OHLC/量，30 秒；页面用现价补最后一分钟和最后一根 K 线
-- 仅作展示，不构成投资建议
+- 没有 PR #1009 的 stock Atoll 不会按 320pt shape 自适应窗口，260pt 页面会被旧窗口裁剪；v2.0 不提供 168pt 兼容模式。
+- 扩展高度上限由宿主 clamp 到 332pt shape；页面内容如需更高，应先扩展宿主的高度策略。
+- 详情均价为分钟价简单累计均值（源数据无逐分钟成交额）；交易中 now 点与最后分钟同槽时替换末点，不重复计入均值。
+- 单个指数分时接口失败时保留上一次成功图表；当前不单独标记该图为 stale（价格仍在刷新时整体保持在线）。
+- 退出详情采用同步隐藏以优先保证焦点恢复与无残影；进入为 180ms opacity。

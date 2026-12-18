@@ -1,9 +1,9 @@
 {
   "name": "atoll-astock",
-  "version": "1.13.1",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Atoll 展开态 A股 tab：同花顺式分时/K线，168pt 内容 + 12pt notch padding",
+  "description": "Atoll 展开态 A股 tab：同花顺式 260pt 高屏分时/K线终端",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -14,7 +14,8 @@
     "url": "https://github.com/iuin8/atoll-astock/issues"
   },
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "test": "node --test test/*.test.mjs"
   },
   "engines": {
     "node": ">=22"
