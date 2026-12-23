@@ -2,6 +2,30 @@
 
 All notable changes to `atoll-astock` are documented here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.0.0] - 2026-12-23
+
+### Changed — Tonghuashun-inspired watchlist terminal
+- **Breaking:** replaces the fixed three-index card dashboard with a 638×360 two-pane terminal: 236pt watchlist ledger + 368pt focused quote workspace; no 260pt fallback.
+- Visual system moves from Obsidian Tape cards to **Obsidian Ledger**: one continuous dark surface, hairline column/row rules, 46pt rows, warm-gold selection rail, 34px focused price, 344×74 focused chart, 4×2 stats band.
+- Full-screen detail redesigned to 638×360: 42px price, 552×136 intraday/K-line plot, 552×18 volume, price axis, 4×2 stats (今开/最高/最低/昨收 · 成交量/成交额/振幅/时间), crosshair tooltip.
+- Tab requests `preferredHeight=420` / `webContent.preferredHeight=360`; host opens ~442pt (physical notch) or 444pt (Dynamic Island). Requires Atoll host PR #1009 plus its `extensionTabMaxPreferredHeight=420` commit.
+
+### Added
+- **Add watchlist**: header button, trailing add row, or `/` opens a full-stage search combobox; debounced/cancellable `/api/search` (Tencent smartbox), Chinese/code/pinyin queries, IME-safe, keyboard ↑↓/Enter/Esc, already-added state, 30-item cap, skeleton/empty/error-retry states.
+- **Drag to reorder**: edit mode drag only from a 6-dot handle using Pointer Events + pointer capture, 4px threshold, ghost/placeholder/insertion indicator, hot-zone auto-scroll, Esc/blur/pointercancel cancels without saving; keyboard Space/Enter lift → arrows move → Space/Enter drop.
+- **Delete with undo**: edit-mode remove button / Delete key; immediate optimistic delete with a single 5s undo toast (⌘Z supported); PUT failure rolls back list, focus and announcement.
+- **Persistent watchlist**: `~/.atoll-astock/watchlist.json` (atomic temp+rename, 0600 file / 0700 dir, quarantine corrupt file, default three indices); `ATOLL_ASTOCK_HOME` overrides the directory.
+- Pure `lib/watchlist.js`, `lib/watchlist-store.js`, `lib/search.js`; v3 `lib/state.js` keyed quotes/charts; `PUT /api/watchlist`, `GET /api/search`, `GET/PUT /api/watchlist` same-origin guard, 32KiB body limit, strict validation.
+- gzip JSON responses (Vary: Accept-Encoding); quote-first refresh with background per-code chart queue capped at 3 concurrent requests, dedupe, failure backoff and 5s minute timeout.
+- New docs: `docs/RESEARCH-v3.md` (first-principles research + sources), `docs/DESIGN-v3.md` (500-line spec + DOM/ARIA contract), `docs/REVIEW-v3.md`.
+
+### Fixed
+- Arbitrary A-share/ETF/index quotes and minute charts supported through dynamic watchlist codes instead of hardcoded three indices.
+- Quote refresh is no longer blocked behind minute-chart fetches when many symbols are followed.
+- Search timeout inversion: server upstream timeout 3500ms, client 5500ms.
+- Missing quote fields remain null/`--`; absent chart key shows a neutral loading placeholder, while an empty array shows 暂无数据.
+- K-line 16-slot normalisation retained; 30-item order and partial failures are covered by state/API/CDP tests.
+
 ## [2.0.0] - 2026-12-18
 
 ### Changed — 260pt high-screen redesign

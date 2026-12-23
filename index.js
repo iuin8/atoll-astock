@@ -4,21 +4,31 @@
 import process from "node:process";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
-import { INDICES, marketPhase, isTradingTime, fmtPct, shortName, directionOf, parseMinutePoints, parseQuoteText, buildCandles, minuteLabel } from "./lib/market.js";
-import { createMarketState, dataSnapshot, mergeMinuteData, applyQuotesSuccess, markOffline } from "./lib/state.js";
+import { gzipSync } from "node:zlib";
+import { marketPhase, isTradingTime, fmtPct, shortName, directionOf, parseMinutePoints, parseQuoteMap, buildCandles, minuteLabel } from "./lib/market.js";
+import { createMarketState, dataSnapshot, mergeCharts, applyQuotesSuccess, markOffline, pruneStateToWatchlist } from "./lib/state.js";
+import { validateWatchlist } from "./lib/watchlist.js";
+import { defaultWatchlistDir, loadWatchlist, saveWatchlist } from "./lib/watchlist-store.js";
+import { parseSmartbox, smartboxUrl } from "./lib/search.js";
 
 const WS_URL = "ws://127.0.0.1:9020";
 const BUNDLE_ID = "com.fa.atoll-astock";
 const EXPERIENCE_ID = "a-share-dashboard";
 
-const QUOTE_URL = "https://qt.gtimg.cn/q=sh000001,sh000688,sz399006";
+const QUOTE_URL = "https://qt.gtimg.cn/q=";
 const MINUTE_URL = "https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=";
+const USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
 const POLL_TRADING_MS = 3_000;
 const POLL_IDLE_MS = 300_000;
 const CHART_TRADING_MS = 30_000;
 const CHART_IDLE_MS = 300_000;
+const MINUTE_CONCURRENCY = 3;
 const RPC_TIMEOUT_MS = 5_000;
 const HTTP_TIMEOUT_MS = 8_000;
+const MINUTE_TIMEOUT_MS = 5_000;
+const SEARCH_TIMEOUT_MS = 3_500;
+const MAX_BODY_BYTES = 32_768;
+const MAX_SEARCH_QUERY = 32;
 
 const COLORS = {
   up:   { red: 1.0,  green: 0.27, blue: 0.23, alpha: 1 },
@@ -130,53 +140,72 @@ class RpcClient {
 }
 
 const client = new RpcClient();
-const state = createMarketState();
+const watchlistDir = defaultWatchlistDir();
+const storedWatchlist = loadWatchlist(watchlistDir);
+const state = createMarketState(storedWatchlist.items);
 let dashboardPort = 0;
 let dashboardServer = null;
 let authorized = false;
 let tabPresented = false;
 let webMode = true;
 let lastFetch = 0;
-let chartAt = 0;
 let lastLog = 0;
 let lastError = "";
 let lastErrorAt = 0;
 let stopped = false;
 let busy = false;
+// Bumped on every saved watchlist write so an older quote refresh that lands
+// late can never overwrite the newer list's quotes/timestamps/offline state.
+let watchlistGeneration = 0;
+let refreshAttempt = 0;
+const chartInFlight = new Map();
+const chartAttemptAt = new Map();
+const chartQueue = [];
+let activeChartFetches = 0;
 
 function notchFont(size, weight) {
   return { size, weight, design: "default", isMonospacedDigit: true };
 }
 
-async function fetchQuotes() {
-  const response = await fetch(QUOTE_URL, {
-    headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" },
+async function fetchQuotes(codes) {
+  const response = await fetch(QUOTE_URL + codes.join(","), {
+    headers: { "User-Agent": USER_AGENT },
     signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
   });
   if (!response.ok) throw new Error("行情接口 HTTP " + response.status);
   const text = new TextDecoder("gbk").decode(await response.arrayBuffer());
-  return parseQuoteText(text);
+  return parseQuoteMap(text);
 }
 
-async function fetchMinuteData() {
-  return Promise.all(INDICES.map(async (index) => {
-    try {
-      const response = await fetch(MINUTE_URL + index.code, {
-        headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" },
-        signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
-      });
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      const points = parseMinutePoints(await response.json(), index.code);
-      return {
-        ok: true,
-        candles: buildCandles(points),
-        minute: points.map((point) => [minuteLabel(point.minute), point.price, point.volume]),
-      };
-    } catch (error) {
-      logError(index.label + " 分时接口: " + (error?.message ?? String(error)));
-      return { ok: false, candles: [], minute: [] };
+async function fetchMinuteData(codes) {
+  const results = new Array(codes.length);
+  let cursor = 0;
+  async function worker() {
+    while (cursor < codes.length) {
+      const index = cursor++;
+      const code = codes[index];
+      try {
+        const response = await fetch(MINUTE_URL + code, {
+          headers: { "User-Agent": USER_AGENT },
+          signal: AbortSignal.timeout(MINUTE_TIMEOUT_MS),
+        });
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const points = parseMinutePoints(await response.json(), code);
+        results[index] = {
+          code,
+          ok: true,
+          candles: buildCandles(points),
+          minute: points.map((point) => [minuteLabel(point.minute), point.price, point.volume]),
+        };
+      } catch (error) {
+        logError(code + " 分时接口: " + (error?.message ?? String(error)));
+        results[index] = { code, ok: false, candles: [], minute: [] };
+      }
     }
-  }));
+  }
+  const workers = Math.min(MINUTE_CONCURRENCY, codes.length);
+  await Promise.all(Array.from({ length: workers }, worker));
+  return results;
 }
 
 function buildRows(quotes) {
@@ -203,11 +232,21 @@ function buildRows(quotes) {
 }
 
 function buildFallbackTab(quotes) {
+  const rows = buildRows(quotes);
+  if (!rows.length) {
+    rows.push({
+      type: "text",
+      text: "自选列表为空",
+      font: notchFont(14, "semibold"),
+      color: WHITE,
+      alignment: "leading",
+    });
+  }
   return {
     id: EXPERIENCE_ID,
     bundleIdentifier: BUNDLE_ID,
     priority: "normal",
-    accentColor: COLORS[directionOf(quotes[0].pct)],
+    accentColor: COLORS[directionOf(quotes[0]?.pct)],
     metadata: { source: "qt.gtimg.cn", surface: "notch-tab" },
     tab: {
       title: "A股",
@@ -218,7 +257,7 @@ function buildFallbackTab(quotes) {
         title: "今日行情",
         subtitle: "15 分钟 K 线 · 红涨绿跌",
         layout: "columns",
-        elements: buildRows(quotes),
+        elements: rows,
       }],
       allowWebInteraction: false,
     },
@@ -227,6 +266,7 @@ function buildFallbackTab(quotes) {
 
 function buildWebTab() {
   if (!webMode || !dashboardHtml || !dashboardPort) return null;
+  const snapshot = dataSnapshot(state);
   const target = "http://127.0.0.1:" + dashboardPort + "/";
   const html = '<!doctype html><html><head><meta charset="utf-8">'
     + '<meta http-equiv="refresh" content="0;url=' + target + '">'
@@ -236,25 +276,26 @@ function buildWebTab() {
     id: EXPERIENCE_ID,
     bundleIdentifier: BUNDLE_ID,
     priority: "normal",
-    accentColor: COLORS[directionOf(state.quotes[0].pct)],
+    accentColor: COLORS[directionOf(snapshot.quotes[0]?.pct)],
     metadata: { source: "qt.gtimg.cn", surface: "notch-tab" },
     tab: {
       title: "A股",
       iconSymbolName: "chart.line.uptrend.xyaxis",
-      // Requested NotchShape height, not page height. Atoll clamps this to
-      // [base, base + 132] and adds its own shadow/screen adjustment: standard
-      // shadow 18pt + 4pt screen bleed (physical notch) -> ~342pt open window;
-      // Dynamic Island adds 6pt instead of 4pt -> 344pt. Inside the shape:
-      // 48pt tab bar + 260pt page + 12pt bottom padding = 320pt.
-      preferredHeight: 320,
+      // Requested NotchShape height, not page height. Atoll clamps extension
+      // tabs to [base, min(420, screen - 18pt shadow - top inset)] and adds
+      // its own shadow/screen adjustment: 420 + 18 + 4 (physical notch) ->
+      // ~442pt open window; Dynamic Island adds 6pt -> 444pt. Inside the
+      // shape: 48pt tab bar + 360pt page + 12pt bottom padding = 420pt.
+      // (AtollExtensionKit's tab validator caps preferredHeight at 420.)
+      preferredHeight: 420,
       contentLayout: "contentOnly",
       sections: [],
       allowWebInteraction: true,
       webContent: {
         html,
-        // 320pt shape - 48pt tab bar - 12pt bottom padding = 260pt page.
+        // 420pt shape - 48pt tab bar - 12pt bottom padding = 360pt page.
         // This is real content height; the shell/window adapts to the shape.
-        preferredHeight: 260,
+        preferredHeight: 360,
         isTransparent: true,
         allowLocalhostRequests: true,
         allowRemoteRequests: false,
@@ -263,45 +304,202 @@ function buildWebTab() {
   };
 }
 
+function sendJson(res, status, payload, req) {
+  sendJsonText(res, status, JSON.stringify(payload), req);
+}
+
+// Honors Accept-Encoding: gzip (q=0 opts out). Bodies are serialized once and
+// Content-Length always describes the bytes actually sent on the wire.
+function acceptsGzip(req) {
+  const header = String(req?.headers?.["accept-encoding"] || "");
+  return header.split(",").some((part) => {
+    const [name, ...params] = part.trim().toLowerCase().split(";");
+    if (name.trim() !== "gzip") return false;
+    const q = params.map((param) => param.trim()).find((param) => param.startsWith("q="));
+    return !q || Number(q.slice(2)) > 0;
+  });
+}
+
+function sendJsonText(res, status, text, req) {
+  const body = Buffer.from(text, "utf8");
+  const headers = {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "Vary": "Accept-Encoding",
+  };
+  if (req && acceptsGzip(req)) {
+    const compressed = gzipSync(body);
+    headers["Content-Encoding"] = "gzip";
+    headers["Content-Length"] = compressed.length;
+    res.writeHead(status, headers);
+    res.end(compressed);
+    return;
+  }
+  headers["Content-Length"] = body.length;
+  res.writeHead(status, headers);
+  res.end(body);
+}
+
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let done = false;
+    const settle = (fn, value) => {
+      if (done) return;
+      done = true;
+      fn(value);
+    };
+    req.on("data", (chunk) => {
+      if (done) return;
+      size += chunk.length;
+      if (size > limit) {
+        // Keep draining so the client can read the 413 response; never buffer more.
+        settle(reject, Object.assign(new Error("请求体过大"), { code: "BODY_TOO_LARGE" }));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => settle(resolve, Buffer.concat(chunks).toString("utf8")));
+    req.on("error", (error) => settle(reject, error));
+  });
+}
+
+async function handleSearch(req, url, res) {
+  const query = String(url.searchParams.get("q") || "").trim();
+  const length = Array.from(query).length;
+  if (length < 1 || length > MAX_SEARCH_QUERY) {
+    return sendJson(res, 400, { error: "搜索关键词需为 1-32 个字符" }, req);
+  }
+  try {
+    const response = await fetch(smartboxUrl(query), {
+      headers: { "User-Agent": USER_AGENT },
+      signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
+    });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    return sendJson(res, 200, { results: parseSmartbox(await response.text()) }, req);
+  } catch (error) {
+    logError("搜索接口: " + (error?.message ?? String(error)));
+    return sendJson(res, 502, { error: "搜索服务暂时不可用" }, req);
+  }
+}
+
+async function handlePutWatchlist(req, res) {
+  const contentType = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
+  if (contentType !== "application/json") {
+    return sendJson(res, 415, { error: "Content-Type 必须为 application/json" }, req);
+  }
+  const origin = req.headers.origin;
+  if (origin !== undefined) {
+    const allowedOrigins = ["http://127.0.0.1:" + dashboardPort, "http://localhost:" + dashboardPort];
+    if (!allowedOrigins.includes(origin)) return sendJson(res, 403, { error: "请求来源不被允许" }, req);
+  }
+
+  let raw;
+  try {
+    raw = await readBody(req, MAX_BODY_BYTES);
+  } catch (error) {
+    if (error?.code === "BODY_TOO_LARGE") {
+      return sendJson(res, 413, { error: "请求体过大（上限 " + MAX_BODY_BYTES + " 字节）" }, req);
+    }
+    throw error;
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    return sendJson(res, 400, { error: "请求体不是合法的 JSON" }, req);
+  }
+
+  const checked = validateWatchlist(payload);
+  if (!checked.ok) return sendJson(res, 400, { error: checked.error }, req);
+
+  try {
+    saveWatchlist(watchlistDir, checked.items);
+  } catch (error) {
+    logError("保存自选列表失败: " + (error?.message ?? String(error)));
+    return sendJson(res, 500, { error: "保存自选列表失败" }, req);
+  }
+
+  watchlistGeneration += 1;
+  state.watchlist = checked.items.map((item) => ({ ...item }));
+  pruneStateToWatchlist(state);
+  for (const code of chartAttemptAt.keys()) {
+    if (!state.watchlist.some((item) => item.code === code)) chartAttemptAt.delete(code);
+  }
+  // The watchlist file is already atomically saved: acknowledge the write now
+  // instead of making the UI wait on upstream quotes/charts. The refresh runs
+  // in the background; the dashboard's next poll fills quotes/charts in place.
+  const snapshot = dataSnapshot(state);
+  sendJson(res, 200, { ok: true, snapshot }, req);
+  refreshData().catch((error) => {
+    markOffline(state, error);
+    logError(error?.message ?? String(error));
+  });
+  return;
+}
+
+async function handleDashboardRequest(req, res, seen) {
+  // DNS-rebinding guard: loopback Host with the dashboard port only. This also
+  // covers PUTs without an Origin header (curl/http.client style requests).
+  const host = String(req.headers.host || "").toLowerCase();
+  const allowedHosts = ["127.0.0.1:" + dashboardPort, "localhost:" + dashboardPort];
+  if (!allowedHosts.includes(host)) {
+    return sendJson(res, 403, { error: "请求来源不被允许" }, req);
+  }
+  const send = (status, type, body) => {
+    res.writeHead(status, {
+      "Content-Type": type,
+      "Cache-Control": "no-store",
+    });
+    res.end(body);
+  };
+  const url = new URL(req.url, "http://127.0.0.1");
+
+  if (req.method === "PUT" && url.pathname === "/api/watchlist") return handlePutWatchlist(req, res);
+  if (req.method === "GET" && url.pathname === "/api/search") return handleSearch(req, url, res);
+  if (req.method === "GET" && url.pathname === "/api/watchlist") {
+    return sendJson(res, 200, { items: state.watchlist.map((item) => ({ ...item })) }, req);
+  }
+  if (req.method !== "GET") return send(405, "text/plain; charset=utf-8", "method not allowed");
+
+  const ua = String(req.headers["user-agent"] || "");
+  const requestKey = url.pathname + " " + ua;
+  if (!url.pathname.startsWith("/api/") && seen.size < 32 && url.pathname.length <= 64 && !seen.has(requestKey)) {
+    seen.add(requestKey);
+    log("面板请求 " + url.pathname + " · " + (ua.slice(0, 48) || "no-ua"));
+  }
+
+  if (url.pathname === "/data") {
+    return sendJsonText(res, 200, JSON.stringify(dataSnapshot(state)), req);
+  }
+  if (url.pathname === "/viewport") {
+    log("面板视口 " + url.search.slice(0, 160));
+    res.writeHead(204);
+    return res.end();
+  }
+  if (url.pathname === "/" || url.pathname === "/index.html") {
+    return send(200, "text/html; charset=utf-8", dashboardHtml);
+  }
+  if (url.pathname === "/favicon.ico") {
+    res.writeHead(204);
+    return res.end();
+  }
+  return send(404, "text/plain; charset=utf-8", "not found");
+}
+
 function startDashboard() {
   return new Promise((resolve) => {
     if (!dashboardHtml) return resolve(false);
     const seen = new Set();
 
     const server = createServer((req, res) => {
-      const send = (status, type, body) => {
-        res.writeHead(status, {
-          "Content-Type": type,
-          "Cache-Control": "no-store",
-        });
-        res.end(body);
-      };
-
-      if (req.method !== "GET") return send(405, "text/plain", "method not allowed");
-      const url = new URL(req.url, "http://127.0.0.1");
-      const ua = String(req.headers["user-agent"] || "");
-      const requestKey = url.pathname + " " + ua;
-      if (seen.size < 32 && url.pathname.length <= 64 && !seen.has(requestKey)) {
-        seen.add(requestKey);
-        log("面板请求 " + url.pathname + " · " + (ua.slice(0, 48) || "no-ua"));
-      }
-
-      if (url.pathname === "/data") {
-        return send(200, "application/json; charset=utf-8", JSON.stringify(dataSnapshot(state)));
-      }
-      if (url.pathname === "/viewport") {
-        log("面板视口 " + url.search.slice(0, 160));
-        res.writeHead(204);
-        return res.end();
-      }
-      if (url.pathname === "/" || url.pathname === "/index.html") {
-        return send(200, "text/html; charset=utf-8", dashboardHtml);
-      }
-      if (url.pathname === "/favicon.ico") {
-        res.writeHead(204);
-        return res.end();
-      }
-      return send(404, "text/plain", "not found");
+      handleDashboardRequest(req, res, seen).catch((error) => {
+        logError("本地面板请求: " + (error?.message ?? String(error)));
+        if (!res.headersSent) sendJson(res, 500, { error: "服务器内部错误" }, req);
+        else res.end();
+      });
     });
 
     server.on("error", (error) => {
@@ -317,24 +515,95 @@ function startDashboard() {
   });
 }
 
+// Quotes are applied as soon as they arrive. Charts refresh independently (one
+// request per code, deduped) so a slow minute feed can never hold up quotes or
+// block the 3s polling loop; with 30 symbols the worst-case chart batch is
+// 30 / MINUTE_CONCURRENCY * MINUTE_TIMEOUT_MS and runs in the background.
 async function refreshData() {
-  const quotes = await fetchQuotes();
-  const now = Date.now();
-
-  if (!state.candles || now - chartAt >= (isTradingTime() ? CHART_TRADING_MS : CHART_IDLE_MS)) {
-    chartAt = now;
-    const minuteData = await fetchMinuteData();
-    const merged = mergeMinuteData(state.candles, state.minute, minuteData, INDICES.length);
-    state.candles = merged.candles;
-    state.minute = merged.minute;
+  const generation = watchlistGeneration;
+  const attempt = ++refreshAttempt;
+  const codes = state.watchlist.map((item) => item.code);
+  if (!codes.length) {
+    state.quotes = {};
+    state.charts = {};
+    applyQuotesSuccess(state, {}, Date.now(), marketPhase());
+    lastFetch = state.updatedAt;
+    return;
   }
 
+  let quotesByCode;
+  try {
+    quotesByCode = await fetchQuotes(codes);
+  } catch (error) {
+    // A newer saved watchlist or refresh owns the state now; let it surface
+    // errors instead of marking the newer list offline.
+    if (generation !== watchlistGeneration || attempt !== refreshAttempt) return;
+    throw error;
+  }
+  // A PUT or newer refresh started while these quotes were in flight. Dropping
+  // the stale response keeps the newer quotes, updatedAt and lastFetch intact.
+  if (generation !== watchlistGeneration || attempt !== refreshAttempt) return;
+  pruneStateToWatchlist(state);
+  const allowed = new Set(state.watchlist.map((item) => item.code));
+  const quotes = Object.fromEntries(Object.entries(quotesByCode).filter(([code]) => allowed.has(code)));
+  const now = Date.now();
   applyQuotesSuccess(state, quotes, now, marketPhase());
   lastFetch = now;
+
+  const chartTtl = isTradingTime() ? CHART_TRADING_MS : CHART_IDLE_MS;
+  const stale = codes.filter((code) => {
+    if (chartInFlight.has(code)) return false;
+    const lastAttempt = Math.max(state.charts[code]?.updatedAt || 0, chartAttemptAt.get(code) || 0);
+    return now - lastAttempt >= chartTtl;
+  });
+  stale.forEach((code) => startChartRefresh(code));
+}
+
+// Global chart concurrency is capped at MINUTE_CONCURRENCY (3). Each code has
+// at most one queued/in-flight job; queued jobs re-check the watchlist once
+// they actually get a slot, so removed codes never hit the minute upstream.
+function pumpChartQueue() {
+  while (activeChartFetches < MINUTE_CONCURRENCY && chartQueue.length) {
+    const start = chartQueue.shift();
+    activeChartFetches += 1;
+    start();
+  }
+}
+
+function startChartRefresh(code) {
+  if (chartInFlight.has(code)) return chartInFlight.get(code);
+  chartAttemptAt.set(code, Date.now());
+  let release;
+  const slot = new Promise((resolve) => { release = resolve; });
+  const job = (async () => {
+    chartQueue.push(release);
+    pumpChartQueue();
+    await slot;
+    try {
+      if (stopped || !state.watchlist.some((item) => item.code === code)) return;
+      chartAttemptAt.set(code, Date.now());
+      const [result] = await fetchMinuteData([code]);
+      if (stopped || !state.watchlist.some((item) => item.code === code)) return;
+      const stamped = result.ok ? { ...result, updatedAt: Date.now() } : result;
+      // A failed request keeps the previous good chart (and its old updatedAt);
+      // chartAttemptAt prevents a tight retry every quote tick.
+      state.charts = mergeCharts(state.charts, [stamped], state.watchlist.map((item) => item.code));
+    } catch (error) {
+      logError(code + " 分时接口: " + (error?.message ?? String(error)));
+    } finally {
+      activeChartFetches -= 1;
+      pumpChartQueue();
+    }
+  })().finally(() => {
+    chartInFlight.delete(code);
+  });
+  chartInFlight.set(code, job);
+  return job;
 }
 
 async function ensureTab() {
-  if (!state.quotes) return;
+  const hasData = state.online || state.lastSuccessAt > 0 || state.watchlist.length === 0;
+  if (!hasData) return;
 
   if (!client.isOpen) {
     authorized = false;
@@ -353,7 +622,7 @@ async function ensureTab() {
   }
 
   const webTab = buildWebTab();
-  const descriptor = webTab || buildFallbackTab(state.quotes);
+  const descriptor = webTab || buildFallbackTab(dataSnapshot(state).quotes);
 
   try {
     await client.request("atoll.presentNotchExperience", { descriptor });
@@ -365,7 +634,7 @@ async function ensureTab() {
       webMode = false;
       logError("K线 WebView 不可用，改用纯文字 tab: " + message);
       await client.request("atoll.presentNotchExperience", {
-        descriptor: buildFallbackTab(state.quotes),
+        descriptor: buildFallbackTab(dataSnapshot(state).quotes),
       });
       tabPresented = true;
       log("A股 纯文字 tab 已注册");
@@ -393,7 +662,7 @@ async function loop() {
 
   busy = true;
   try {
-    const due = !state.quotes || isTradingTime() || Date.now() - lastFetch >= POLL_IDLE_MS;
+    const due = !state.lastSuccessAt || isTradingTime() || Date.now() - lastFetch >= POLL_IDLE_MS;
     if (due) {
       try {
         await refreshData();
@@ -404,15 +673,13 @@ async function loop() {
     }
     await ensureTab();
 
-    if (state.quotes && Date.now() - lastLog >= 60_000) {
+    if (state.lastSuccessAt && Date.now() - lastLog >= 60_000) {
       lastLog = Date.now();
-      const [sh, kc, cyb] = state.quotes;
-      log(
-        shortName(sh.name, sh.label) + " " + (Number.isFinite(sh.price) ? sh.price.toFixed(2) : "--") + " " + fmtPct(sh.pct)
-        + " | " + kc.label + " " + fmtPct(kc.pct)
-        + " | " + cyb.label + " " + fmtPct(cyb.pct)
-        + " · " + state.phase
-      );
+      const snapshot = dataSnapshot(state);
+      const summary = snapshot.quotes.slice(0, 3).map((quote) =>
+        shortName(quote.name, quote.label) + " " + (Number.isFinite(quote.price) ? quote.price.toFixed(2) : "--") + " " + fmtPct(quote.pct)
+      ).join(" | ");
+      log((summary || "自选列表为空") + " · " + snapshot.phase);
     }
     lastError = "";
   } catch (error) {

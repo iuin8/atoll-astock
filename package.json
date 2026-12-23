@@ -1,9 +1,9 @@
 {
   "name": "atoll-astock",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
-  "description": "Atoll 展开态 A股 tab：同花顺式 260pt 高屏分时/K线终端",
+  "description": "Atoll 展开态 A股 tab：同花顺式 638×360 自选行情终端（拖拽排序、搜索添加、分时/K线详情）",
   "license": "MIT",
   "repository": {
     "type": "git",

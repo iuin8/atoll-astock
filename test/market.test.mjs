@@ -9,7 +9,9 @@ import {
   shortName,
   directionOf,
   parseMinutePoints,
+  parseQuoteMap,
   parseQuoteText,
+  emptyQuote,
   buildCandles,
   minuteLabel,
 } from "../lib/market.js";
@@ -408,4 +410,90 @@ test("buildCandles: OHLC uses first/last/max/min and volume sums non-negative cu
 
 test("buildCandles: empty input yields no candles and no exceptions", () => {
   assert.deepEqual(buildCandles([]), []);
+});
+
+test("emptyQuote: every quote field exists, numerics are NaN (JSON null), label falls back to name or code", () => {
+  const plain = emptyQuote("sh600519");
+  assert.deepEqual(Object.keys(plain).sort(), ["amount", "amplitude", "change", "code", "high", "label", "low", "name", "open", "pct", "previousClose", "price", "quoteTime", "volume"]);
+  assert.equal(plain.code, "sh600519");
+  assert.equal(plain.name, "");
+  assert.equal(plain.label, "sh600519");
+  assert.equal(plain.quoteTime, "");
+  for (const key of ["price", "previousClose", "open", "high", "low", "volume", "amount", "amplitude", "change", "pct"]) {
+    assert.ok(Number.isNaN(plain[key]), key + " must be NaN");
+  }
+  const named = emptyQuote("sh600519", "贵州茅台", "茅台");
+  assert.equal(named.name, "贵州茅台");
+  assert.equal(named.label, "茅台");
+  assert.equal(emptyQuote("sh600519", "贵州茅台").label, "贵州茅台");
+  const serialized = JSON.parse(JSON.stringify(named));
+  assert.equal(serialized.price, null);
+  assert.equal(serialized.pct, null);
+  assert.equal(serialized.previousClose, null);
+});
+
+test("parseQuoteMap: keys quotes by lowercase code, parses real fields, blanks stay NaN and invalid price is NaN", () => {
+  const text = [
+    "ignored garbage line",
+    quoteLine("sh600519", { 1: "贵州茅台", 3: "1234.56", 4: "1222.22", 5: "1225.00", 30: "20261223143200", 31: "12.34", 32: "1.01", 33: "1240.00", 34: "1220.00", 36: "123456", 37: "456789", 43: "1.64" }),
+    'v_SZ000001="' + Array.from({ length: 48 }, () => "").join("~") + '";',
+    "",
+  ].join("\n");
+  const map = parseQuoteMap(text);
+  assert.deepEqual(Object.keys(map), ["sh600519", "sz000001"], "uppercase market codes are normalized to lowercase keys");
+  assert.deepEqual(map.sh600519, {
+    code: "sh600519", name: "贵州茅台", price: 1234.56, previousClose: 1222.22, open: 1225, high: 1240, low: 1220,
+    volume: 123456, amount: 456789, amplitude: 1.64, change: 12.34, pct: 1.01, quoteTime: "20261223143200",
+  });
+  const blank = map.sz000001;
+  assert.equal(blank.code, "sz000001");
+  assert.equal(blank.name, "");
+  assert.equal(blank.quoteTime, "");
+  for (const key of ["price", "previousClose", "open", "high", "low", "volume", "amount", "amplitude", "change", "pct"]) {
+    assert.ok(Number.isNaN(blank[key]), key + " of blank fields must be NaN");
+  }
+  const zero = parseQuoteMap(quoteLine("sh600000", { 3: "0.00" })).sh600000;
+  assert.ok(Number.isNaN(zero.price), "zero price is invalid, not a real quote");
+  assert.equal(zero.previousClose, 3616.04);
+  assert.ok(Number.isNaN(parseQuoteMap(quoteLine("sh600000", { 3: "-1.5" })).sh600000.price));
+  const bad = parseQuoteMap(quoteLine("sh600000", { 3: "abc", 32: "abc" })).sh600000;
+  assert.ok(Number.isNaN(bad.price) && Number.isNaN(bad.pct));
+  for (const input of ["", null, undefined, 'v_sh600519=""', "no quotes here"]) {
+    assert.deepEqual(parseQuoteMap(input), {});
+  }
+});
+
+test("parseQuoteText(text, codes): accepts code strings or {code,label} entries, follows input order, fills missing with NaN rows", () => {
+  const text = [
+    quoteLine("sh600519", { 1: "贵州茅台", 3: "1234.56", 4: "1222.22", 5: "1225.00", 30: "20261223143200", 31: "12.34", 32: "1.01", 33: "1240.00", 34: "1220.00", 36: "123456", 37: "456789", 43: "1.64" }),
+    quoteLine("sz000001", { 1: "平安银行", 3: "10.50", 4: "10.70", 31: "-0.20", 32: "-1.87" }),
+    quoteLine("sh000001"),
+  ].join("\n");
+  const custom = parseQuoteText(text, [
+    { code: "SH600519", label: "茅台" },
+    "sz000001",
+    { code: " sh000001 " },
+    { code: "sz399006", label: "创业板" },
+    "sh688981",
+  ]);
+  assert.deepEqual(custom.map((q) => q.code), ["sh600519", "sz000001", "sh000001", "sz399006", "sh688981"]);
+  assert.deepEqual(custom.map((q) => q.label), ["茅台", "sz000001", "sh000001", "创业板", "sh688981"]);
+  assert.equal(custom[0].name, "贵州茅台");
+  assert.equal(custom[0].price, 1234.56);
+  assert.equal(custom[0].label, "茅台", "explicit label wins over the parsed name");
+  assert.equal(custom[1].name, "平安银行");
+  assert.equal(custom[1].price, 10.5);
+  assert.equal(custom[1].pct, -1.87);
+  assert.equal(custom[2].name, "上证指数");
+  assert.equal(custom[2].price, 3619.74);
+  for (const missing of [custom[3], custom[4]]) {
+    for (const key of ["price", "previousClose", "open", "high", "low", "volume", "amount", "amplitude", "change", "pct"]) {
+      assert.ok(Number.isNaN(missing[key]), missing.code + "." + key + " must be NaN");
+    }
+    assert.equal(missing.quoteTime, "");
+  }
+  assert.equal(custom[3].name, "创业板", "missing rows derive name from the label");
+  assert.equal(parseQuoteText(text, []).length, 0, "an empty code list yields no rows");
+  assert.equal(parseQuoteText(text, ["sz399006"])[0].label, "sz399006");
+  assert.equal(parseQuoteText(text, ["sz399006"])[0].code, "sz399006");
 });

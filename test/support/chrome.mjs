@@ -175,9 +175,37 @@ const KEYS = {
   Tab: { key: "Tab", code: "Tab", vk: 9 },
   ArrowLeft: { key: "ArrowLeft", code: "ArrowLeft", vk: 37 },
   ArrowRight: { key: "ArrowRight", code: "ArrowRight", vk: 39 },
+  ArrowUp: { key: "ArrowUp", code: "ArrowUp", vk: 38 },
+  ArrowDown: { key: "ArrowDown", code: "ArrowDown", vk: 40 },
+  Home: { key: "Home", code: "Home", vk: 36 },
+  End: { key: "End", code: "End", vk: 35 },
+  PageUp: { key: "PageUp", code: "PageUp", vk: 33 },
+  PageDown: { key: "PageDown", code: "PageDown", vk: 34 },
+  Backspace: { key: "Backspace", code: "Backspace", vk: 8 },
+  Delete: { key: "Delete", code: "Delete", vk: 46 },
   Enter: { key: "Enter", code: "Enter", vk: 13, text: "\r" },
   " ": { key: " ", code: "Space", vk: 32, text: " " },
 };
+
+const PUNCTUATION = {
+  "/": { code: "Slash", vk: 191 },
+  ".": { code: "Period", vk: 190 },
+  ",": { code: "Comma", vk: 188 },
+  "-": { code: "Minus", vk: 189 },
+};
+
+function keyDefFor(name, { shift = false } = {}) {
+  if (typeof name !== "string" || name.length !== 1) return null;
+  const upper = name.toUpperCase();
+  if (/^[A-Za-z]$/.test(name)) {
+    const key = shift ? upper : name.toLowerCase();
+    return { key, code: "Key" + upper, vk: upper.charCodeAt(0), text: key };
+  }
+  if (/^[0-9]$/.test(name)) return { key: name, code: "Digit" + name, vk: name.charCodeAt(0), text: name };
+  const punctuation = PUNCTUATION[name];
+  if (punctuation) return { key: name, code: punctuation.code, vk: punctuation.vk, text: name };
+  return null;
+}
 
 const INIT_SCRIPT = [
   "(() => {",
@@ -343,8 +371,51 @@ class Page {
     await sleep(25);
   }
 
+  async typeText(text) {
+    await this.send("Input.insertText", { text });
+    await sleep(25);
+  }
+
+  // IME composition: imeSetComposition fires compositionstart/update + input(isComposing);
+  // imeCommit inserts the committed text (compositionend + input).
+  async imeSetComposition(text, { selectionStart = text.length, selectionEnd = text.length } = {}) {
+    await this.send("Input.imeSetComposition", { text, selectionStart, selectionEnd });
+    await sleep(20);
+  }
+
+  async imeCommit(text) {
+    await this.send("Input.insertText", { text });
+    await sleep(25);
+  }
+
+  async mouseDown(x, y) {
+    await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none", buttons: 0, pointerType: "mouse" });
+    await this.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1, pointerType: "mouse" });
+    await sleep(15);
+  }
+
+  async mouseMoveButtons(x, y, { buttons = 1 } = {}) {
+    await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: buttons ? "left" : "none", buttons, pointerType: "mouse" });
+    await sleep(15);
+  }
+
+  async mouseUp(x, y) {
+    await this.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1, pointerType: "mouse" });
+    await sleep(25);
+  }
+
+  async mouseDrag(from, to, { steps = 8, stepDelayMs = 12, release = true } = {}) {
+    await this.mouseDown(from[0], from[1]);
+    for (let i = 1; i <= steps; i += 1) {
+      const t = i / steps;
+      await this.mouseMoveButtons(from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t);
+      if (stepDelayMs) await sleep(stepDelayMs);
+    }
+    if (release) await this.mouseUp(to[0], to[1]);
+  }
+
   async press(name, { meta = false, ctrl = false, alt = false, shift = false } = {}) {
-    const def = KEYS[name];
+    const def = KEYS[name] || keyDefFor(name, { shift });
     if (!def) throw new Error("Unsupported test key: " + name);
     const modifiers = (alt ? 1 : 0) | (ctrl ? 2 : 0) | (meta ? 4 : 0) | (shift ? 8 : 0);
     const base = { key: def.key, code: def.code, windowsVirtualKeyCode: def.vk, nativeVirtualKeyCode: def.vk, modifiers };
