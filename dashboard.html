@@ -32,6 +32,7 @@
     --fs-body:12px; --lh-body:16px; --fs-meta:11px; --lh-meta:16px; --fs-micro:10px; --lh-micro:14px;
     --sp-1:2px; --sp-2:4px; --sp-3:6px; --sp-4:8px; --sp-5:12px; --sp-6:16px; --r-stage:22px; --r-panel:14px; --r-ctl:8px; --r-chip:5px; --r-toast:10px;
     --dur-press:80ms; --dur-fast:120ms; --dur-base:160ms; --dur-panel:180ms; --dur-pulse:2400ms; --dur-skeleton:1400ms; --ease-out:cubic-bezier(.2,.8,.2,1);
+    --tab-chrome: 60px; --page-min: 400px; --workspace-min: 316px; --row-h: 46px; --list-head-h: 26px; --add-row-h: 38px; --visible-rows-max: 12;
   }
   * { box-sizing: border-box; }
   html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; }
@@ -46,8 +47,8 @@
 
   /* ---------- stage & shell ---------- */
   .stage { position: absolute; inset: 0; border-radius: var(--r-stage); overflow: hidden; background-color: var(--bg-1); background-image: var(--stage-bg); -webkit-backdrop-filter: blur(18px) saturate(118%); backdrop-filter: blur(18px) saturate(118%); }
-  .shell { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; padding: 8px 12px; }
-  #topbar { flex: 0 0 32px; height: 32px; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .shell { position: relative; width: 100%; height: 100vh; height: 100dvh; display: flex; flex-direction: column; padding: 8px 12px; min-height: 0; overflow: hidden; }
+  #topbar { flex: 0 0 auto; height: 32px; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; min-width: 0; }
   .brand { width: 24px; height: 24px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
   .brand svg { display: block; width: 24px; height: 24px; }
   #topbar h1 { font-size: 15px; line-height: 20px; font-weight: 700; color: var(--text-1); white-space: nowrap; margin-left: 2px; }
@@ -65,10 +66,10 @@
   #market.live i { background-color: var(--accent); animation: statusPulse var(--dur-pulse) ease-in-out infinite; }
   #clock { font-size: 11px; line-height: 16px; color: var(--text-2); font-variant-numeric: tabular-nums lining-nums; min-width: 34px; text-align: right; white-space: nowrap; }
 
-  #workspace { flex: 0 0 278px; height: 278px; display: flex; gap: 10px; min-width: 0; }
-  .panel { position: relative; height: 278px; border-radius: var(--r-panel); overflow: hidden; -webkit-backdrop-filter: blur(18px) saturate(118%); backdrop-filter: blur(18px) saturate(118%); }
-  #watchPane { flex: 0 0 236px; width: 236px; display: flex; flex-direction: column; background-color: var(--surface-list-solid); background-image: var(--surface-list); box-shadow: var(--shadow-list); }
-  #focusPane { flex: 0 0 368px; width: 368px; padding: 12px 12px 13px; display: flex; flex-direction: column; background-color: var(--surface-focus-solid); background-image: var(--surface-focus); box-shadow: var(--shadow-focus); }
+  #workspace { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: clamp(200px, 37%, 280px) minmax(0, 1fr); gap: 10px; min-width: 0; align-items: stretch; }
+  .panel { position: relative; height: 100%; min-height: 0; min-width: 0; border-radius: var(--r-panel); overflow: hidden; -webkit-backdrop-filter: blur(18px) saturate(118%); backdrop-filter: blur(18px) saturate(118%); }
+  #watchPane { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; background-color: var(--surface-list-solid); background-image: var(--surface-list); box-shadow: var(--shadow-list); }
+  #focusPane { padding: 12px 12px 13px; display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; background-color: var(--surface-focus-solid); background-image: var(--surface-focus); box-shadow: var(--shadow-focus); }
   #focusPane[data-dir="up"] { --focus-glow: rgba(255,100,105,.10); }
   #focusPane[data-dir="down"] { --focus-glow: rgba(59,212,131,.09); }
   #focusPane[data-dir="flat"], #focusPane[data-dir="empty"] { --focus-glow: rgba(255,255,255,.075); }
@@ -101,7 +102,7 @@
   .sk-quote { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; justify-content: center; }
   .sk-price { width: 52px; height: 12px; }
   .sk-pct { width: 44px; height: 10px; }
-  #focusSkeleton { display: block; }
+  #focusSkeleton { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
   .fsk-head { height: 28px; margin-bottom: 2px; display: flex; align-items: center; justify-content: space-between; }
   .fsk-head-l { display: flex; align-items: center; gap: 6px; }
   .fsk-name { width: 72px; height: 12px; }
@@ -110,28 +111,28 @@
   .fsk-quote { height: 44px; margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
   .fsk-price { width: 150px; height: 36px; border-radius: 6px; }
   .fsk-chip { width: 56px; height: 20px; border-radius: 5px; }
-  .fsk-legend { height: 14px; width: 160px; margin-bottom: 3px; }
-  .fsk-chart { width: 344px; height: 102px; border-radius: 8px; position: relative; overflow: hidden; margin-bottom: 8px; }
+  .fsk-legend { height: 14px; width: min(160px, 48%); margin-bottom: 3px; }
+  .fsk-chart { width: 100%; flex: 1 1 auto; min-height: 0; border-radius: 8px; position: relative; overflow: hidden; margin-bottom: 8px; }
   .fsk-chart::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background-color: rgba(196,216,242,.22); }
   .fsk-stats { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; column-gap: 2px; row-gap: 4px; height: 48px; }
   .fsk-stat { height: 22px; border-top: 1px solid var(--stroke-hairline); display: flex; align-items: center; }
   .fsk-stat .sk { width: 60px; height: 10px; }
 
   /* ---------- watch pane ---------- */
-  .list-head { flex: 0 0 26px; height: 26px; display: grid; grid-template-columns: minmax(0,1fr) 44px 60px; column-gap: 6px; align-items: center; padding: 0 8px; font-size: 10px; line-height: 14px; font-weight: 500; color: var(--text-3); border-bottom: 1px solid var(--stroke-hairline); white-space: nowrap; }
+  .list-head { flex: 0 0 var(--list-head-h); height: var(--list-head-h); display: grid; grid-template-columns: minmax(0,1fr) 44px 60px; column-gap: 6px; align-items: center; padding: 0 8px; font-size: 10px; line-height: 14px; font-weight: 500; color: var(--text-3); border-bottom: 1px solid var(--stroke-hairline); white-space: nowrap; }
   .list-head .lh-mid { text-align: center; }
   .list-head .lh-right { text-align: right; }
-  #watchlist { position: relative; flex: 0 0 252px; height: 252px; width: 236px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+  #watchlist { position: relative; flex: 1 1 auto; min-height: 0; width: 100%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
   #watchlist::-webkit-scrollbar { display: none; width: 0; height: 0; }
   #watchRows { display: block; }
-  .row { position: relative; height: 46px; width: 236px; display: flex; align-items: stretch; border-bottom: 1px solid var(--stroke-hairline); }
+  .row { position: relative; height: var(--row-h); width: 100%; display: flex; align-items: stretch; border-bottom: 1px solid var(--stroke-hairline); }
   .row:last-child { border-bottom: 0; }
   .row:nth-child(even) { background-color: var(--row-zebra); }
   .row.is-active { background: var(--row-active); }
   .row.is-active::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background-color: var(--accent); z-index: 2; pointer-events: none; }
   .row.is-active .name { color: var(--text-1); }
   .row.is-active .code { color: var(--text-2); }
-  .row-pick { flex: 1 1 auto; min-width: 0; height: 46px; display: grid; grid-template-columns: minmax(0,1fr) 44px 60px; column-gap: 6px; align-items: center; padding: 0 8px; text-align: left; }
+  .row-pick { flex: 1 1 auto; min-width: 0; height: var(--row-h); display: grid; grid-template-columns: minmax(0,1fr) 44px 60px; column-gap: 6px; align-items: center; padding: 0 8px; text-align: left; }
   .cell-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; justify-content: center; }
   .name { font-size: var(--fs-name); line-height: var(--lh-name); font-weight: 600; color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; max-width: 100%; }
   .code { font-size: 10px; line-height: 13px; font-weight: 500; color: var(--text-3); letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; font-variant-numeric: tabular-nums lining-nums; }
@@ -169,21 +170,22 @@
   .row.is-lifted { background: var(--row-active); box-shadow: inset 0 0 0 2px var(--accent-border), var(--shadow-raised); transform: translateY(-1px); z-index: 2; }
   .row.is-lifted .drag-handle { color: var(--accent); background-color: rgba(255,200,87,.08); }
   .row.is-new { animation: newRowFade 1600ms var(--ease-out) both; }
-  .row-add { display: flex; align-items: center; justify-content: space-between; width: 236px; height: 46px; padding: 0 10px; border-top: 1px dashed var(--stroke-hairline); color: var(--accent-ink); font-size: 12px; line-height: 16px; font-weight: 600; transition: background-color var(--dur-fast) var(--ease-out); }
+  .row-add { display: flex; align-items: center; justify-content: space-between; width: 100%; height: var(--add-row-h); padding: 0 10px; border-top: 1px dashed var(--stroke-hairline); color: var(--accent-ink); font-size: 12px; line-height: 16px; font-weight: 600; transition: background-color var(--dur-fast) var(--ease-out); }
   .row-add:not([aria-disabled="true"]) { cursor: pointer; }
   #addRowCount { font-size: 10px; line-height: 14px; font-weight: 500; color: var(--text-3); font-variant-numeric: tabular-nums lining-nums; }
   .row-add[aria-disabled="true"] { color: var(--text-3); }
-  .pane-empty { height: 252px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 0 16px; }
+  .pane-empty { height: 100%; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 0 16px; }
   .pane-empty .pe-icon { width: 24px; height: 24px; color: var(--text-3); display: inline-flex; align-items: center; justify-content: center; }
   .pane-empty .pe-title { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text-1); }
   .pane-empty .pe-desc { font-size: 11px; line-height: 16px; color: var(--text-3); max-width: 180px; }
   #emptyAddBtn { margin-top: 4px; }
 
+
   /* ---------- focus pane ---------- */
-  #focused { display: block; }
+  #focused { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
   .focus-head { height: 28px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; min-width: 0; }
   .focus-id { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
-  #focusedName { font-size: var(--fs-focus-name); line-height: var(--lh-focus-name); font-weight: 700; color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 112px; flex: none; }
+  #focusedName { font-size: var(--fs-focus-name); line-height: var(--lh-focus-name); font-weight: 700; color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 112px; flex: 0 1 auto; min-width: 0; }
   #focusedCode { font-size: 10px; line-height: 14px; font-weight: 500; color: var(--text-3); letter-spacing: .04em; white-space: nowrap; flex: none; font-variant-numeric: tabular-nums lining-nums; }
   #focusedType { display: inline-flex; align-items: center; height: 16px; padding: 0 5px; border-radius: 4px; font-size: 10px; line-height: 14px; font-weight: 600; color: var(--text-2); background-color: rgba(255,255,255,.05); box-shadow: inset 0 0 0 1px var(--stroke-1); white-space: nowrap; flex: none; }
   .focus-tools { display: flex; align-items: center; gap: 6px; flex: none; }
@@ -217,11 +219,11 @@
   .lg-sq.lg-down { background-color: var(--down); }
   .lg-dash { width: 12px; height: 0; border-top: 1px dashed var(--baseline); display: inline-block; flex: none; }
   #focusLegendMode, #detailLegendMode { margin-left: auto; font-size: 10px; line-height: 14px; font-weight: 500; color: var(--text-3); white-space: nowrap; flex: none; font-variant-numeric: tabular-nums lining-nums; }
-  #focusChart { display: block; flex: none; width: 344px; margin-bottom: 8px; }
-  #focusPlot { position: relative; width: 344px; height: 74px; }
-  #focusPlotSvg { display: block; width: 344px; height: 74px; overflow: visible; }
-  #focusVolSvg { display: block; width: 344px; height: 12px; margin-top: 2px; overflow: visible; }
-  #focusTimeAxis { position: relative; width: 344px; height: 12px; margin-top: 2px; font-size: 10px; line-height: 12px; color: var(--text-3); font-variant-numeric: tabular-nums lining-nums; }
+  #focusChart { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; width: 100%; margin-bottom: 8px; overflow: hidden; }
+  #focusPlot { position: relative; flex: 1 1 auto; min-height: 0; width: 100%; }
+  #focusPlotSvg { display: block; width: 100%; height: 100%; overflow: visible; }
+  #focusVolSvg { display: block; flex: 0 0 12px; width: 100%; height: 12px; margin-top: 2px; overflow: visible; }
+  #focusTimeAxis { position: relative; flex: 0 0 12px; width: 100%; height: 12px; margin-top: 2px; font-size: 10px; line-height: 12px; color: var(--text-3); font-variant-numeric: tabular-nums lining-nums; }
   .axis-tick { position: absolute; top: 0; white-space: nowrap; }
   .axis-tick.t0 { left: 0; transform: none; }
   .axis-tick.t1 { left: 25%; transform: translateX(-50%); }
@@ -229,11 +231,19 @@
   .axis-tick.t3 { left: 75%; transform: translateX(-50%); }
   .axis-tick.t4 { left: 100%; transform: translateX(-100%); }
   .chart-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--text-3); pointer-events: none; text-align: center; padding: 0 8px; }
-  .focus-stats { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; column-gap: 2px; row-gap: 4px; height: 48px; flex: none; margin: 0; }
+  .focus-stats { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; column-gap: 2px; row-gap: 4px; height: 48px; flex: none; margin: 0; width: 100%; }
+  /* narrow right pane: 4 columns x 2 rows, label stacked above value, still 48px tall */
+  .compact-focus .focus-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); justify-content: stretch; column-gap: 4px; row-gap: 4px; height: 48px; }
+  .compact-focus .focus-stats .stat { height: 22px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; border-top: 0; box-shadow: inset 0 1px 0 var(--stroke-hairline); overflow: hidden; min-width: 0; }
+  .compact-focus .focus-stats dt { font-size: 9px; line-height: 10px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .compact-focus .focus-stats dd { font-size: 10px; line-height: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .compact-focus .fsk-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); justify-content: stretch; column-gap: 4px; row-gap: 4px; height: 48px; }
+  .compact-focus .fsk-stats .fsk-stat { height: 22px; min-width: 0; overflow: hidden; }
+  .compact-focus .fsk-stat .sk { width: 100%; max-width: 60px; }
   .focus-stats .stat { height: 22px; display: flex; align-items: center; gap: 2px; border-top: 1px solid var(--stroke-hairline); white-space: nowrap; overflow: visible; min-width: 0; }
   .focus-stats dt { font-size: 10px; line-height: 14px; font-weight: 500; color: var(--text-3); flex: none; }
   .focus-stats dd { font-size: 11px; line-height: 14px; font-weight: 600; color: var(--text-1); letter-spacing: -.02em; white-space: nowrap; font-variant-numeric: tabular-nums lining-nums; overflow: visible; flex: none; }
-  #focusEmpty { height: 253px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 0 20px; }
+  #focusEmpty { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 0 20px; overflow: hidden; }
   #focusEmpty .fe-icon { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-3); }
   #focusEmptyTitle { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text-1); }
   #focusEmptyDesc { font-size: 11px; line-height: 16px; color: var(--text-3); }
@@ -241,8 +251,8 @@
   #detail { position: absolute; inset: 0; z-index: 20; border-radius: inherit; overflow: hidden; background-color: var(--bg-1); background-image: var(--overlay); -webkit-backdrop-filter: blur(18px) saturate(118%); backdrop-filter: blur(18px) saturate(118%); }
   #detail:not([hidden]) { animation: overlayIn var(--dur-panel) var(--ease-out); }
   #detail:focus-visible { outline: 2px solid transparent; outline-offset: -2px; }
-  .detail-shell { position: absolute; inset: 0; padding: 10px 16px 8px; display: flex; flex-direction: column; width: 100%; height: 100%; }
-  .detail-head { flex: 0 0 60px; height: 60px; display: flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
+  .detail-shell { position: absolute; inset: 0; padding: 10px 16px 8px; display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; }
+  .detail-head { flex: 0 0 auto; height: 60px; display: flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
   .ghost-btn { width: 32px; height: 32px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-2); background-color: rgba(255,255,255,.05); box-shadow: inset 0 0 0 1px rgba(196,216,242,.10); flex: none; transition: color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
   .ghost-btn svg { display: block; width: 16px; height: 16px; }
   .detail-title { flex: 0 1 auto; min-width: 0; max-width: 110px; display: flex; flex-direction: column; justify-content: center; gap: 0; }
@@ -265,18 +275,18 @@
   .detail-head .seg { height: 32px; margin-left: auto; padding: 0 1px; }
   .detail-head .seg-btn { width: 44px; height: 30px; }
   #detailClose { margin-left: 0; }
-  .detail-legend { flex: 0 0 16px; height: 16px; margin-top: 6px; display: flex; align-items: center; gap: 10px; font-size: 12px; line-height: 16px; color: var(--text-2); white-space: nowrap; overflow: hidden; }
+  .detail-legend { flex: 0 0 auto; height: 16px; margin-top: 6px; display: flex; align-items: center; gap: 10px; font-size: 12px; line-height: 16px; color: var(--text-2); white-space: nowrap; overflow: hidden; }
   .detail-legend .lg-dot { width: 7px; height: 7px; }
-  #detailChart { position: relative; flex: 0 0 172px; width: 606px; height: 172px; margin-top: 2px; }
-  .detail-plot { position: absolute; left: 0; top: 0; width: 552px; height: 136px; }
-  #detailPlotSvg { display: block; width: 552px; height: 136px; overflow: visible; }
-  #detailVolSvg { position: absolute; left: 0; top: 138px; width: 552px; height: 18px; display: block; overflow: visible; }
-  .detail-vol-label { position: absolute; left: 562px; top: 138px; width: 44px; height: 18px; display: flex; align-items: center; justify-content: flex-end; font-size: 10px; line-height: 14px; color: var(--text-3); white-space: nowrap; }
-  #detailPriceAxis { position: absolute; left: 562px; top: 0; width: 44px; height: 136px; display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; font-size: 10px; line-height: 14px; color: var(--text-3); font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
-  #detailTimeAxis { position: absolute; left: 0; top: 158px; width: 552px; height: 14px; font-size: 10px; line-height: 14px; color: var(--text-3); font-variant-numeric: tabular-nums lining-nums; }
-  #crosshairLayer { position: absolute; left: 0; top: 0; width: 552px; height: 156px; pointer-events: none; z-index: 4; }
-  #crosshairLine { position: absolute; top: 0; left: 0; width: 1px; height: 156px; background-color: rgba(245,247,250,.55); }
-  #crosshairH { position: absolute; left: 0; top: 0; width: 552px; height: 1px; background-color: rgba(245,247,250,.38); }
+  #detailChart { position: relative; flex: 1 1 auto; min-height: 0; width: 100%; margin-top: 2px; display: grid; grid-template-columns: minmax(0, 1fr) 44px; grid-template-rows: minmax(0, 1fr) 2px 18px 2px 14px; column-gap: 10px; }
+  .detail-plot { position: relative; grid-column: 1; grid-row: 1; width: auto; height: auto; min-width: 0; min-height: 0; overflow: visible; }
+  #detailPlotSvg { display: block; width: 100%; height: 100%; overflow: visible; }
+  #detailVolSvg { position: static; grid-column: 1; grid-row: 3; width: 100%; height: 18px; display: block; overflow: visible; }
+  .detail-vol-label { position: static; grid-column: 2; grid-row: 3; width: 44px; height: 18px; display: flex; align-items: center; justify-content: flex-end; font-size: 10px; line-height: 14px; color: var(--text-3); white-space: nowrap; }
+  #detailPriceAxis { position: static; grid-column: 2; grid-row: 1; width: 44px; height: auto; min-height: 0; display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; font-size: 10px; line-height: 14px; color: var(--text-3); font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
+  #detailTimeAxis { position: relative; grid-column: 1; grid-row: 5; width: 100%; height: 14px; font-size: 10px; line-height: 14px; color: var(--text-3); font-variant-numeric: tabular-nums lining-nums; }
+  #crosshairLayer { position: absolute; left: 0; top: 0; width: 1px; height: 1px; pointer-events: none; z-index: 4; }
+  #crosshairLine { position: absolute; top: 0; left: 0; width: 1px; height: 100%; background-color: rgba(245,247,250,.55); }
+  #crosshairH { position: absolute; left: 0; top: 0; width: 100%; height: 1px; background-color: rgba(245,247,250,.38); }
   #crosshairDot { position: absolute; left: 0; top: 0; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background-color: var(--price-line); box-shadow: 0 0 0 2px rgba(10,17,28,.9); }
   #crosshairTip { position: absolute; left: 0; top: 0; width: 240px; padding: 8px 10px; border-radius: 8px; background-color: rgba(13,22,36,.96); box-shadow: var(--shadow-raised); display: flex; flex-direction: column; gap: 3px; font-size: 11px; line-height: 16px; color: var(--text-2); font-variant-numeric: tabular-nums lining-nums; }
   .tip-line { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; min-width: 0; }
@@ -291,17 +301,17 @@
   .tip-sub { color: var(--text-2); font-size: 11px; line-height: 15px; }
   .tip-label { color: var(--text-3); }
   .tip-val { color: var(--text-1); font-weight: 600; }
-  .detail-stats { flex: 0 0 56px; height: 56px; margin-top: 8px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 6px; row-gap: 6px; width: 606px; }
+  .detail-stats { flex: 0 0 auto; height: 56px; margin-top: 8px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 6px; row-gap: 6px; width: 100%; }
   .detail-stats .stat { height: 25px; padding: 0 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px; border-top: 1px solid var(--stroke-hairline); white-space: nowrap; min-width: 0; }
   .detail-stats dt { font-size: 10px; line-height: 14px; font-weight: 500; color: var(--text-3); flex: none; }
   .detail-stats dd { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-1); font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  #detailFoot { flex: 0 0 16px; height: 16px; margin-top: 6px; display: flex; align-items: center; justify-content: space-between; font-size: 11px; line-height: 14px; color: var(--text-3); white-space: nowrap; }
+  #detailFoot { flex: 0 0 auto; height: 16px; margin-top: 6px; display: flex; align-items: center; justify-content: space-between; font-size: 11px; line-height: 14px; color: var(--text-3); white-space: nowrap; }
   #detailPosition { font-variant-numeric: tabular-nums lining-nums; }
 
   /* ---------- search overlay ---------- */
   #searchOverlay { position: absolute; inset: 0; z-index: 30; border-radius: inherit; overflow: hidden; background-color: var(--bg-1); background-image: var(--overlay); -webkit-backdrop-filter: blur(18px) saturate(118%); backdrop-filter: blur(18px) saturate(118%); }
   #searchOverlay:not([hidden]) { animation: overlayIn var(--dur-panel) var(--ease-out); }
-  .search-shell { position: relative; width: 100%; height: 100%; padding: 8px 16px 6px; display: flex; flex-direction: column; }
+  .search-shell { position: relative; width: 100%; height: 100%; min-height: 0; padding: 8px 16px 6px; display: flex; flex-direction: column; }
   .search-head { flex: 0 0 28px; height: 28px; margin-bottom: 4px; display: flex; align-items: center; justify-content: space-between; }
   #searchTitle { font-size: 13px; line-height: 18px; font-weight: 700; color: var(--text-1); }
   #searchClose { width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-2); background-color: rgba(255,255,255,.05); box-shadow: inset 0 0 0 1px var(--stroke-1); transition: color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
@@ -316,7 +326,7 @@
   .search-status-row { flex: 0 0 14px; height: 14px; margin-bottom: 3px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   #searchStatus { font-size: 11px; line-height: 14px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   #searchKeys { font-size: 10px; line-height: 14px; color: var(--text-3); white-space: nowrap; flex: none; }
-  #searchResults { flex: 0 0 240px; width: 606px; height: 240px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; position: relative; display: block; }
+  #searchResults { flex: 1 1 auto; min-height: 0; width: 100%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; position: relative; display: block; }
   #searchResults::-webkit-scrollbar { display: none; width: 0; height: 0; }
   .search-row { position: relative; height: 48px; display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; column-gap: 12px; padding: 0 12px; border-bottom: 1px solid var(--stroke-hairline); cursor: pointer; }
   .search-row .sr-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; justify-content: center; }
@@ -331,22 +341,22 @@
   .sk-s-name { width: 120px; height: 13px; }
   .sk-s-sub { width: 80px; height: 9px; }
   .sk-s-state { width: 56px; height: 12px; }
-  #searchEmpty { position: absolute; left: 16px; top: 98px; width: 606px; height: 240px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; padding: 0 24px; }
+  #searchEmpty { position: absolute; left: 16px; right: 16px; top: 98px; bottom: 22px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; padding: 0 24px; overflow: hidden; }
   #searchEmpty .se-icon { width: 24px; height: 24px; color: var(--text-3); display: inline-flex; align-items: center; justify-content: center; margin-bottom: 2px; }
   #searchEmptyTitle { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text-1); }
   #searchEmptyDesc { font-size: 11px; line-height: 16px; color: var(--text-3); max-width: 360px; }
   #searchRetry { height: 28px; margin-top: 6px; padding: 0 12px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--accent-ink); background-color: var(--accent-bg); box-shadow: inset 0 0 0 1px var(--accent-border); flex: none; transition: background-color var(--dur-fast) var(--ease-out); }
-  .search-foot { flex: 0 0 14px; height: 14px; margin-top: 2px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 10px; line-height: 14px; color: var(--text-3); white-space: nowrap; }
+  .search-foot { flex: 0 0 auto; height: 14px; margin-top: 2px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 10px; line-height: 14px; color: var(--text-3); white-space: nowrap; }
 
   /* ---------- footer ---------- */
-  #footer { flex: 0 0 20px; height: 20px; margin-top: 6px; display: flex; align-items: center; gap: 6px; font-size: 11px; line-height: 16px; color: var(--text-3); white-space: nowrap; min-width: 0; overflow: hidden; }
+  #footer { flex: 0 0 auto; height: 20px; margin-top: 6px; display: flex; align-items: center; gap: 6px; font-size: 11px; line-height: 16px; color: var(--text-3); white-space: nowrap; min-width: 0; overflow: hidden; }
   #footer .dot { width: 4px; height: 4px; border-radius: 50%; background-color: var(--text-3); flex: none; opacity: .8; }
   #footer .sep { flex: none; }
   #modeHint, #updated { flex: none; font-variant-numeric: tabular-nums lining-nums; }
   .foot-right { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex: none; }
 
   /* ---------- toast, ghost, drop indicator ---------- */
-  #toast { position: absolute; left: 50%; bottom: 36px; transform: translateX(-50%); z-index: 40; max-width: 560px; height: 32px; padding: 0 6px 0 12px; border-radius: var(--r-toast); background-color: rgba(16,26,41,.97); box-shadow: var(--shadow-toast), inset 0 0 0 1px var(--stroke-2); display: flex; align-items: center; gap: 10px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-1); pointer-events: none; white-space: nowrap; }
+  #toast { position: absolute; left: 50%; bottom: 36px; transform: translateX(-50%); z-index: 40; max-width: min(560px, calc(100vw - 24px)); height: 32px; padding: 0 6px 0 12px; border-radius: var(--r-toast); background-color: rgba(16,26,41,.97); box-shadow: var(--shadow-toast), inset 0 0 0 1px var(--stroke-2); display: flex; align-items: center; gap: 10px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-1); pointer-events: none; white-space: nowrap; }
   #toast.no-action { padding-right: 12px; }
   #toast[data-kind="error"] { box-shadow: var(--shadow-toast), inset 0 0 0 1px var(--danger-border); }
   #toast[data-kind="error"] .toast-text { color: #ffd2d6; }
@@ -362,6 +372,39 @@
   .drag-ghost .ghost-remove svg { display: block; width: 14px; height: 14px; }
   #dropIndicator { position: absolute; left: 20px; top: 0; z-index: 25; width: 216px; height: 2px; border-radius: 1px; background-color: var(--accent); pointer-events: none; }
   #dropIndicator::before { content: ""; position: absolute; left: -6px; top: -2px; width: 6px; height: 6px; border-radius: 50%; background-color: var(--accent); }
+
+  @media (max-width: 600px) {
+    .price-hero { font-size: clamp(28px, 5.3vw, 34px); line-height: clamp(34px, 6.1vw, 40px); }
+    #topbar { gap: 4px; }
+    .top-actions { gap: 6px; }
+    #footer { gap: 4px; font-size: 10px; }
+    #focusedType { display: none; }
+    .focus-tools .seg-btn { width: 38px; }
+    #focusedName { max-width: 84px; }
+    .detail-head { display: grid; grid-template-columns: 32px minmax(0, 1fr) 44px 44px; grid-template-rows: 42px 42px; column-gap: 6px; row-gap: 6px; height: auto; flex: 0 0 auto; align-items: center; }
+    #detailPrev { grid-column: 1; grid-row: 1; }
+    .detail-title { grid-column: 2; grid-row: 1; max-width: none; }
+    #detailNext { grid-column: 3; grid-row: 1; justify-self: start; }
+    #detailClose { grid-column: 4; grid-row: 1; justify-self: end; }
+    .detail-divider { display: none; }
+    .detail-quote { grid-column: 1 / span 2; grid-row: 2; align-items: center; }
+    .detail-head .seg { grid-column: 3 / span 2; grid-row: 2; margin-left: 0; justify-self: end; }
+    .detail-stats .stat { padding: 0 5px; gap: 4px; }
+  }
+
+  /* very short viewports (<= 290px): shed non-essential chrome so the chart still gets >= 28px */
+  @media (max-height: 290px) {
+    .shell { padding: 6px 12px; }
+    #topbar { margin-bottom: 4px; }
+    .focus-legend { display: none; }
+    .fsk-legend { display: none; }
+    #footer { height: 16px; margin-top: 4px; line-height: 16px; }
+    .detail-shell { padding: 8px 16px 6px; }
+    .detail-legend { display: none; }
+    #detailPriceAxis { line-height: 13px; }
+    .detail-stats { margin-top: 6px; }
+    #detailFoot { margin-top: 4px; }
+  }
 
   @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
   @keyframes statusPulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
@@ -462,8 +505,8 @@
             <span id="focusLegendMode">分时 · 全天</span>
           </div>
           <div id="focusChart" role="img" aria-label="聚焦行情图">
-            <div id="focusPlot"><svg id="focusPlotSvg" width="344" height="74" viewBox="0 0 344 74" aria-hidden="true" focusable="false"></svg><div id="focusChartEmpty" class="chart-empty" hidden>暂无分时数据</div></div>
-            <svg id="focusVolSvg" width="344" height="12" viewBox="0 0 344 12" aria-hidden="true" focusable="false"></svg>
+            <div id="focusPlot"><svg id="focusPlotSvg" preserveAspectRatio="none" aria-hidden="true" focusable="false"></svg><div id="focusChartEmpty" class="chart-empty" hidden>暂无分时数据</div></div>
+            <svg id="focusVolSvg" preserveAspectRatio="none" aria-hidden="true" focusable="false"></svg>
             <div id="focusTimeAxis" aria-hidden="true"><span class="axis-tick t0">09:30</span><span class="axis-tick t1">10:30</span><span class="axis-tick t2">11:30/13:00</span><span class="axis-tick t3">14:00</span><span class="axis-tick t4">15:00</span></div>
           </div>
           <dl id="focusStats" class="focus-stats">
@@ -533,8 +576,8 @@
         <span id="detailLegendMode">分时 · 全天</span>
       </div>
       <div id="detailChart" role="img" aria-label="行情详情图">
-        <div class="detail-plot"><svg id="detailPlotSvg" width="552" height="136" viewBox="0 0 552 136" aria-hidden="true" focusable="false"></svg><div id="detailEmpty" class="chart-empty" hidden>暂无分时数据</div></div>
-        <svg id="detailVolSvg" width="552" height="18" viewBox="0 0 552 18" aria-hidden="true" focusable="false"></svg>
+        <div class="detail-plot"><svg id="detailPlotSvg" preserveAspectRatio="none" aria-hidden="true" focusable="false"></svg><div id="detailEmpty" class="chart-empty" hidden>暂无分时数据</div></div>
+        <svg id="detailVolSvg" preserveAspectRatio="none" aria-hidden="true" focusable="false"></svg>
         <span class="detail-vol-label" aria-hidden="true">成交量</span>
         <div id="detailPriceAxis" aria-hidden="true"><span>--</span><span>--</span><span>--</span></div>
         <div id="detailTimeAxis" aria-hidden="true"><span class="axis-tick t0">09:30</span><span class="axis-tick t1">10:30</span><span class="axis-tick t2">11:30 / 13:00</span><span class="axis-tick t3">14:00</span><span class="axis-tick t4">15:00</span></div>
@@ -862,26 +905,18 @@
     return line;
   }
   function buildChartKit(plotSvg, volSvg, cfg) {
-    var W = cfg.W, H = cfg.H, VH = cfg.VH;
-    var kit = { W: W, H: H, VH: VH, large: !!cfg.large };
-    plotSvg.setAttribute("viewBox", "0 0 " + W + " " + H);
-    volSvg.setAttribute("viewBox", "0 0 " + W + " " + VH);
+    var VH = cfg.VH;
+    var kit = { W: 0, H: 0, VH: VH, large: !!cfg.large, plotSvg: plotSvg, volSvg: volSvg, gridReady: false };
     var defs = svgNode("defs");
     var grad = svgNode("linearGradient", { id: cfg.areaId, x1: "0", y1: "0", x2: "0", y2: "1" });
     grad.appendChild(svgNode("stop", { offset: "0", "stop-color": "#8ab4e8", "stop-opacity": ".14" }));
     grad.appendChild(svgNode("stop", { offset: "1", "stop-color": "#8ab4e8", "stop-opacity": "0" }));
     defs.appendChild(grad);
     plotSvg.appendChild(defs);
-    var chartGrid = svgNode("g", { "class": "grid-layer", "aria-hidden": "true" });
-    if (cfg.large) {
-      addGridLine(chartGrid, W * 0.25, 0, W * 0.25, H, "grid");
-      addGridLine(chartGrid, W * 0.75, 0, W * 0.75, H, "grid");
-      addGridLine(chartGrid, 0, H * 0.25, W, H * 0.25, "grid");
-      addGridLine(chartGrid, 0, H * 0.75, W, H * 0.75, "grid");
-    }
-    kit.baseline = addGridLine(chartGrid, 0, H * 0.5, W, H * 0.5, "baseline", "3 4");
-    kit.noon = addGridLine(chartGrid, W * 0.5, 0, W * 0.5, H, "baseline", "2 5");
-    plotSvg.appendChild(chartGrid);
+    kit.gridLayer = svgNode("g", { "class": "grid-layer", "aria-hidden": "true" });
+    plotSvg.appendChild(kit.gridLayer);
+    kit.baseline = null;
+    kit.noon = null;
     kit.area = svgNode("path", { "class": "area-path", d: "", fill: "url(#" + cfg.areaId + ")" });
     plotSvg.appendChild(kit.area);
     kit.candleLayer = svgNode("g", { "class": "layer-candles", "aria-hidden": "true" });
@@ -911,7 +946,8 @@
     plotSvg.appendChild(kit.lastDot);
     kit.volLineLayer = svgNode("g", { "class": "layer-vol-line", "aria-hidden": "true" });
     kit.volLineBars = [];
-    for (var b = 0; b < cfg.lineBars; b++) {
+    var maxBars = cfg.maxBars || (cfg.large ? 241 : 120);
+    for (var b = 0; b < maxBars; b++) {
       var vr = svgNode("rect", { x: "0", y: "0", width: "1", height: "0", fill: C_UP, opacity: ".72" });
       vr.style.display = "none";
       kit.volLineLayer.appendChild(vr);
@@ -928,6 +964,28 @@
     }
     volSvg.appendChild(kit.volCandleLayer);
     return kit;
+  }
+  // v4: (re)size a kit from measured container pixels; redraws grid lines & viewBox for the real box.
+  function layoutChartKit(kit, W, H) {
+    if (!kit) return false;
+    W = Math.max(4, Math.round(W));
+    H = Math.max(1, Math.round(H));
+    if (kit.gridReady && kit.W === W && kit.H === H) return false;
+    kit.W = W;
+    kit.H = H;
+    setAttr(kit.plotSvg, "viewBox", "0 0 " + W + " " + H);
+    setAttr(kit.volSvg, "viewBox", "0 0 " + W + " " + kit.VH);
+    clearNode(kit.gridLayer);
+    if (kit.large) {
+      addGridLine(kit.gridLayer, W * 0.25, 0, W * 0.25, H, "grid");
+      addGridLine(kit.gridLayer, W * 0.75, 0, W * 0.75, H, "grid");
+      addGridLine(kit.gridLayer, 0, H * 0.25, W, H * 0.25, "grid");
+      addGridLine(kit.gridLayer, 0, H * 0.75, W, H * 0.75, "grid");
+    }
+    kit.baseline = addGridLine(kit.gridLayer, 0, H * 0.5, W, H * 0.5, "baseline", "3 4");
+    kit.noon = addGridLine(kit.gridLayer, W * 0.5, 0, W * 0.5, H, "baseline", "2 5");
+    kit.gridReady = true;
+    return true;
   }
   function clearKit(kit) {
     setLayer(kit.area, false);
@@ -1005,7 +1063,7 @@
         list.push({ x: (key / 240) * W, vol: rec.vol, dir: rec.down > rec.up ? "down" : "up" });
       }
     } else {
-      var binCount = 60;
+      var binCount = Math.min(kit.volLineBars.length, Math.min(120, Math.max(24, Math.round(W / 5.6))));
       var bins = [];
       for (var z = 0; z < binCount; z++) bins.push({ up: 0, down: 0, vol: 0 });
       for (var m = 0; m < bars.length; m++) {
@@ -1024,7 +1082,7 @@
     }
     var maxVol = 0;
     for (var r = 0; r < list.length; r++) if (list[r].vol > maxVol) maxVol = list[r].vol;
-    var volCount = kit.large ? 240 : 60;
+    var volCount = kit.large ? (W > 720 ? 300 : 240) : binCount;
     var bw = Math.min(W, Math.max(1, (W / volCount) * 0.62));
     for (var s = 0; s < kit.volLineBars.length; s++) {
       var rect = kit.volLineBars[s];
@@ -1989,8 +2047,158 @@
     setText(nodes.amplitude, v ? fmtPlainPct(qnum(v, "amplitude")) : "--");
     setText(nodes.time, v ? (withSeconds ? fmtQuoteTime(v.quoteTime) : fmtQuoteTimeHM(v.quoteTime)) : "--");
   }
+  /* ---------- v4 fluid measurement, ResizeObserver & layout reporting ---------- */
+  function measurePlotBox(svg) {
+    if (!svg) return null;
+    var r;
+    try { r = svg.getBoundingClientRect(); } catch (error) { return null; }
+    if (!r || !(r.width >= 4) || !(r.height >= 1)) return null;
+    return { w: Math.max(4, Math.round(r.width)), h: Math.max(1, Math.round(r.height)) };
+  }
+  function measureFocusPlot() {
+    if (focusedEl.hidden) return null;
+    return measurePlotBox(focusPlotSvg);
+  }
+  function measureDetailPlot() {
+    if (detail.hidden) return null;
+    return measurePlotBox(detailPlotSvg);
+  }
+  function syncDetailLayerBox() {
+    if (detail.hidden) return;
+    var chartRect, plotRect, volRect;
+    try {
+      chartRect = detailChart.getBoundingClientRect();
+      plotRect = detailPlotSvg.getBoundingClientRect();
+      volRect = detailVolSvg.getBoundingClientRect();
+    } catch (error) { return; }
+    if (!plotRect || plotRect.width < 1 || !chartRect) return;
+    crosshairLayer.style.left = (plotRect.left - chartRect.left).toFixed(1) + "px";
+    crosshairLayer.style.top = (plotRect.top - chartRect.top).toFixed(1) + "px";
+    crosshairLayer.style.width = plotRect.width.toFixed(1) + "px";
+    crosshairLayer.style.height = Math.max(1, volRect.bottom - plotRect.top).toFixed(1) + "px";
+  }
+  var lastCompactFocus = null;
+  var chartLayoutRaf = 0;
+  function syncCompactFocus() {
+    var compact = focusPane.clientWidth < 364;
+    if (lastCompactFocus === compact) return false;
+    lastCompactFocus = compact;
+    if (document.body.classList.contains("compact-focus") !== compact) document.body.classList.toggle("compact-focus", compact);
+    return true;
+  }
+  function redrawChartsForLayout() {
+    chartLayoutRaf = 0;
+    syncCompactFocus();
+    if (state.loaded && focusedCode && !focusedEl.hidden) {
+      var fi = indexOfItem(focusedCode);
+      if (fi >= 0) renderFocusChart(items[fi], quoteFor(focusedCode));
+    }
+    if (detailOpen && !detail.hidden) {
+      var di = indexOfItem(focusedCode);
+      if (di >= 0) {
+        renderDetailChart(items[di], quoteFor(focusedCode));
+        if (crosshairRatio !== null) { if (!showCrosshairAt(crosshairRatio)) hideCrosshair(); }
+      }
+    }
+  }
+  function requestChartRelayout() {
+    if (chartLayoutRaf) return;
+    chartLayoutRaf = requestAnimationFrame(redrawChartsForLayout);
+  }
+  function observeLayout() {
+    if (typeof ResizeObserver === "function") {
+      var ro = new ResizeObserver(function () { requestChartRelayout(); });
+      ro.observe(shell);
+      ro.observe(focusPane);
+      ro.observe(focusPlot);
+      ro.observe(detailChart);
+    }
+    window.addEventListener("resize", requestChartRelayout);
+  }
+  var layoutReportState = { lastCount: null, inFlight: false, pending: false, pendingDesired: 0, retryTimer: 0, retryUsed: false };
+  function readLayoutTokens() {
+    var cs = getComputedStyle(document.documentElement);
+    function numToken(name, fallback) { var v = parseFloat(cs.getPropertyValue(name)); return Number.isFinite(v) ? v : fallback; }
+    var maxRows = parseInt(cs.getPropertyValue("--visible-rows-max"), 10);
+    return {
+      tabChrome: numToken("--tab-chrome", 60),
+      pageMin: numToken("--page-min", 400),
+      workspaceMin: numToken("--workspace-min", 316),
+      rowH: numToken("--row-h", 46),
+      listHeadH: numToken("--list-head-h", 26),
+      addRowH: numToken("--add-row-h", 38),
+      maxRows: Number.isFinite(maxRows) && maxRows > 0 ? maxRows : 12
+    };
+  }
+  function computeDesiredShapeHeight(n) {
+    var t = readLayoutTokens();
+    var count = Number.isFinite(n) ? n : 0;
+    var visibleRows = Math.min(t.maxRows, Math.max(5, count + 1));
+    var leftNeed = t.listHeadH + visibleRows * t.rowH + t.addRowH;
+    var desiredWorkspace = Math.max(t.workspaceMin, leftNeed);
+    var desiredPageHeight = t.pageMin + (desiredWorkspace - t.workspaceMin);
+    return Math.round(desiredPageHeight + t.tabChrome);
+  }
+  function reportLayoutIfNeeded() {
+    if (!state.loaded) return;
+    var n = items.length;
+    if (layoutReportState.lastCount === n) return;
+    layoutReportState.lastCount = n;
+    layoutReportState.retryUsed = false;
+    postLayoutReport(computeDesiredShapeHeight(n));
+  }
+  function postLayoutReport(desired) {
+    if (typeof fetch !== "function" || !Number.isFinite(desired)) return;
+    if (layoutReportState.retryTimer) {
+      clearTimeout(layoutReportState.retryTimer);
+      layoutReportState.retryTimer = 0;
+    }
+    if (layoutReportState.inFlight) {
+      layoutReportState.pending = true;
+      layoutReportState.pendingDesired = computeDesiredShapeHeight(items.length);
+      return;
+    }
+    layoutReportState.inFlight = true;
+    var finished = false;
+    var finish = function (ok) {
+      if (finished) return;
+      finished = true;
+      layoutReportState.inFlight = false;
+      if (layoutReportState.pending) {
+        layoutReportState.pending = false;
+        layoutReportState.lastCount = items.length;
+        postLayoutReport(layoutReportState.pendingDesired || computeDesiredShapeHeight(items.length));
+        return;
+      }
+      if (ok) { layoutReportState.retryUsed = false; return; }
+      if (!layoutReportState.retryUsed) {
+        layoutReportState.retryUsed = true;
+        clearTimeout(layoutReportState.retryTimer);
+        layoutReportState.retryTimer = setTimeout(function () {
+          layoutReportState.retryTimer = 0;
+          if (!layoutReportState.inFlight && items.length === layoutReportState.lastCount) postLayoutReport(computeDesiredShapeHeight(items.length));
+        }, 3000);
+      }
+    };
+    var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var timer = setTimeout(function () {
+      if (controller) { try { controller.abort(); } catch (error) {} }
+      else finish(false);
+    }, 8000);
+    try {
+      fetch("/api/layout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ desiredShapeHeight: desired, rows: items.length, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight }),
+        signal: controller ? controller.signal : undefined
+      }).then(function (res) { clearTimeout(timer); finish(!!res && res.ok); }).catch(function () { clearTimeout(timer); finish(false); });
+    } catch (error) { clearTimeout(timer); finish(false); }
+  }
   function renderFocusChart(item, quote) {
     var kind = mode;
+    var fsize = measureFocusPlot();
+    if (!fsize) return;
+    layoutChartKit(focusKit, fsize.w, fsize.h);
     var chart = chartFor(item.code);
     var status = "ok";
     if (!chart) {
@@ -2053,6 +2261,10 @@
   }
   function renderDetailChart(item, quote) {
     var kind = mode;
+    var dsize = measureDetailPlot();
+    if (!dsize) return;
+    layoutChartKit(detailKit, dsize.w, dsize.h);
+    syncDetailLayerBox();
     var chart = chartFor(item.code);
     var status = "ok";
     var domain = null;
@@ -2108,6 +2320,7 @@
     renderStatsInto(detailStatNodes, quote, valid, true);
   }
   function renderAll() {
+    syncCompactFocus();
     for (var code in rowNodes) {
       if (Object.prototype.hasOwnProperty.call(rowNodes, code)) renderRow(rowNodes[code]);
     }
@@ -2118,6 +2331,7 @@
       renderDetail();
       if (crosshairRatio !== null) { if (!showCrosshairAt(crosshairRatio)) hideCrosshair(); }
     }
+    reportLayoutIfNeeded();
   }
   /* ---------- selection, mode, detail ---------- */
   function textSpan(cls, text) {
@@ -2272,9 +2486,8 @@
     if (idx < 0) return false;
     var item = items[idx];
     var quote = quoteFor(focusedCode);
-    var W = 552, H = 136;
     var r = clamp(Number.isFinite(ratio) ? ratio : 0, 0, 1);
-    var xUnit = 0, yUnit = 0;
+    var fxNorm = 0, fyNorm = 0;
     var tipNodes = [];
     if (mode === "line") {
       var series = buildSeries(quote);
@@ -2289,8 +2502,8 @@
       var vals = [];
       for (var vi = 0; vi < series.length; vi++) vals.push(series[vi].price);
       var domain = computeDomain(vals, qnum(quote, "previousClose"));
-      xUnit = (best.t / 240) * W;
-      yUnit = yForPrice(best.price, domain, H);
+      fxNorm = best.t / 240;
+      fyNorm = yForPrice(best.price, domain, 1);
       var pc = qnum(quote, "previousClose");
       var prevClose = Number.isFinite(pc) && pc > 0 ? pc : NaN;
       var pct = Number.isFinite(prevClose) ? (best.price / prevClose - 1) * 100 : NaN;
@@ -2322,8 +2535,8 @@
       var highs = [], lows = [];
       for (var j = 0; j < candles.length; j++) { highs.push(candles[j].high); lows.push(candles[j].low); }
       var cdomain = computeDomain(highs.concat(lows), qnum(quote, "previousClose"));
-      xUnit = ((candle.slot + 0.5) / 16) * W;
-      yUnit = yForPrice(candle.close, cdomain, H);
+      fxNorm = (candle.slot + 0.5) / 16;
+      fyNorm = yForPrice(candle.close, cdomain, 1);
       var cpc = qnum(quote, "previousClose");
       var cPrev = Number.isFinite(cpc) && cpc > 0 ? cpc : NaN;
       var cPct = Number.isFinite(cPrev) ? (candle.close / cPrev - 1) * 100 : NaN;
@@ -2340,12 +2553,16 @@
     }
     clearNode(crosshairTip);
     for (var n = 0; n < tipNodes.length; n++) crosshairTip.appendChild(tipNodes[n]);
+    syncDetailLayerBox();
     crosshairLayer.hidden = false;
-    var rectW = 552, rectH = 136;
-    try { var pr = detailPlotSvg.getBoundingClientRect(); if (pr.width > 0) rectW = pr.width; if (pr.height > 0) rectH = pr.height; } catch (error) {}
-    var xPx = (xUnit / W) * rectW;
-    var yPx = (yUnit / H) * rectH;
-    var layerW = 552, layerH = 156;
+    var plotRect, layerRect;
+    try { plotRect = detailPlotSvg.getBoundingClientRect(); layerRect = crosshairLayer.getBoundingClientRect(); } catch (error) { crosshairLayer.hidden = true; return false; }
+    var rectW = plotRect.width, rectH = plotRect.height;
+    if (!(rectW >= 2) || !(rectH >= 2)) { crosshairLayer.hidden = true; return false; }
+    var xPx = fxNorm * rectW;
+    var yPx = fyNorm * rectH;
+    var layerW = layerRect.width || rectW;
+    var layerH = layerRect.height || (rectH + 20);
     var tipW = crosshairTip.offsetWidth || 240;
     var tipH = crosshairTip.offsetHeight || 56;
     var left = xPx + 12;
@@ -2365,15 +2582,16 @@
   }
   function onDetailPointer(event) {
     if (!detailOpen) return;
-    var rect = detailChart.getBoundingClientRect();
-    if (rect.width < 1) return;
-    var localY = event.clientY - rect.top;
-    if (localY < 0 || localY > 156) { hideCrosshair(); return; }
-    var localX = event.clientX - rect.left;
-    if (localX < 0) localX = 0;
-    if (localX > 552) localX = 552;
+    var pr, vr;
+    try { pr = detailPlotSvg.getBoundingClientRect(); vr = detailVolSvg.getBoundingClientRect(); } catch (error) { return; }
+    if (!pr || pr.width < 2 || pr.height < 1) return;
+    var regionTop = pr.top;
+    var regionBottom = Math.max(pr.bottom, vr ? vr.bottom : pr.bottom);
+    var localY = event.clientY - regionTop;
+    if (localY < 0 || localY > regionBottom - regionTop) { hideCrosshair(); return; }
+    var localX = clamp(event.clientX - pr.left, 0, pr.width);
     previewCrosshairPending = null;
-    if (!showCrosshairAt(localX / 552)) hideCrosshair();
+    if (!showCrosshairAt(localX / pr.width)) hideCrosshair();
   }
   /* ---------- search overlay ---------- */
   var searchSeq = 0;
@@ -2758,7 +2976,6 @@
   /* ---------- editing, drag & drop, keyboard reorder, delete ---------- */
   var stageEl = document.querySelector(".stage");
   var ROW_H = 46;
-  var LIST_VIEW_H = 252;
   function setEditing(next, opts) {
     opts = opts || {};
     if (next === editing) return;
@@ -2845,8 +3062,8 @@
   }
   function cleanupDragVisual() {
     document.body.classList.remove("is-dragging");
-    if (dragGhost) { dragGhost.hidden = true; clearNode(dragGhost); dragGhost.style.removeProperty("--ghost-y"); }
-    if (dropIndicator) { dropIndicator.hidden = true; dropIndicator.style.top = ""; }
+    if (dragGhost) { dragGhost.hidden = true; clearNode(dragGhost); dragGhost.style.removeProperty("--ghost-y"); dragGhost.style.removeProperty("left"); dragGhost.style.removeProperty("width"); }
+    if (dropIndicator) { dropIndicator.hidden = true; dropIndicator.style.top = ""; dropIndicator.style.removeProperty("left"); dropIndicator.style.removeProperty("width"); }
     var ph = watchRows.querySelectorAll(".row.is-placeholder");
     for (var i = 0; i < ph.length; i++) ph[i].classList.remove("is-placeholder");
   }
@@ -2856,8 +3073,14 @@
     if (!n) return;
     var listRect = watchlistEl.getBoundingClientRect();
     var stageRect = stageEl.getBoundingClientRect();
+    var viewH = listRect.height || watchlistEl.clientHeight || 0;
+    if (viewH < 1) return;
     var listTop = listRect.top;
-    var listBottom = listRect.top + LIST_VIEW_H;
+    var listBottom = listTop + viewH;
+    dragGhost.style.left = (listRect.left - stageRect.left + 4).toFixed(1) + "px";
+    dragGhost.style.width = Math.max(120, listRect.width - 8).toFixed(1) + "px";
+    dropIndicator.style.left = (listRect.left - stageRect.left + 8).toFixed(1) + "px";
+    dropIndicator.style.width = Math.max(60, listRect.width - 20).toFixed(1) + "px";
     var startVisualTop = listTop + drag.fromIndex * ROW_H - drag.startScrollTop;
     var ghostTop = clamp(startVisualTop + (drag.pointerY - drag.startY), listTop, listBottom - ROW_H);
     dragGhost.style.setProperty("--ghost-y", (ghostTop - stageRect.top).toFixed(1) + "px");
@@ -2881,7 +3104,9 @@
     drag.rafId = 0;
     var listRect = watchlistEl.getBoundingClientRect();
     var listTop = listRect.top;
-    var listBottom = listRect.top + LIST_VIEW_H;
+    var viewH = listRect.height || watchlistEl.clientHeight || 0;
+    if (viewH < 1) return;
+    var listBottom = listTop + viewH;
     var p = drag.pointerY;
     var dir = 0, depth = 0;
     if (p > listBottom - 28) { dir = 1; depth = Math.min(28, p - (listBottom - 28)); }
@@ -2903,7 +3128,9 @@
     if (canScroll <= 0) return;
     var listRect = watchlistEl.getBoundingClientRect();
     var listTop = listRect.top;
-    var listBottom = listRect.top + LIST_VIEW_H;
+    var viewH = listRect.height || watchlistEl.clientHeight || 0;
+    if (viewH < 1) return;
+    var listBottom = listTop + viewH;
     if (drag.pointerY > listBottom - 28 || drag.pointerY < listTop + 28) drag.rafId = requestAnimationFrame(autoScrollFrame);
   }
   function startDragVisual() {
@@ -3372,10 +3599,11 @@
     window.setInterval(function () { if (!isInitialLoading()) syncClockOnly(); }, 5000);
   }
   function boot() {
-    focusKit = buildChartKit(focusPlotSvg, focusVolSvg, { W: 344, H: 74, VH: 12, large: false, areaId: "area-focus", lineBars: 60 });
-    detailKit = buildChartKit(detailPlotSvg, detailVolSvg, { W: 552, H: 136, VH: 18, large: true, areaId: "area-detail", lineBars: 241 });
+    focusKit = buildChartKit(focusPlotSvg, focusVolSvg, { VH: 12, large: false, areaId: "area-focus", maxBars: 120 });
+    detailKit = buildChartKit(detailPlotSvg, detailVolSvg, { VH: 18, large: true, areaId: "area-detail", maxBars: 241 });
     syncModeUI();
     wireEvents();
+    observeLayout();
     renderAll();
     pollData();
   }

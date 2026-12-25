@@ -59,6 +59,8 @@ export function applyFixture(server, fixture) {
   server.ctx.searchDelayMs = 0;
   server.ctx.putMode = "ok";
   server.ctx.putDelayMs = 0;
+  server.ctx.layoutMode = "ok";
+  server.ctx.layoutDelayMs = 0;
   return copy;
 }
 
@@ -73,7 +75,7 @@ export async function assertClean(page, { allowNetworkLog = false, onlyNetworkLo
   assert.deepEqual({ exceptions: errors.exceptions, console: errors.console, window: errors.window, log }, { exceptions: [], console: [], window: [], log: [] }, "browser reported errors:\n" + JSON.stringify(errors, null, 1));
 }
 
-export const ALLOWED_PATHS = ["/", "/index.html", "/data", "/viewport", "/favicon.ico", "/api/watchlist", "/api/search"];
+export const ALLOWED_PATHS = ["/", "/index.html", "/data", "/viewport", "/favicon.ico", "/api/watchlist", "/api/search", "/api/layout"];
 
 export async function assertLocalRequestsOnly(page, server) {
   for (const requestUrl of page.requests) {
@@ -84,15 +86,24 @@ export async function assertLocalRequestsOnly(page, server) {
   assert.ok(page.requests.some((requestUrl) => requestUrl.startsWith(server.origin + "/data")), "dashboard never fetched local /data");
 }
 
-export async function assertNoPageOverflow(page, width = 638, height = 360, dpr = 2) {
+// Fluid no-page-scroll invariant (v4): any viewport width/height must contain the
+// document; callers that know the exact viewport may still assert inner dims.
+export async function assertNoPageOverflow(page, width, height, dpr) {
   const metrics = await page.evaluate(() => ({
     innerWidth, innerHeight, dpr: devicePixelRatio,
-    docScrollWidth: document.documentElement.scrollWidth,
-    docScrollHeight: document.documentElement.scrollHeight,
+    docScrollWidth: document.scrollingElement.scrollWidth,
+    docScrollHeight: document.scrollingElement.scrollHeight,
     bodyScrollWidth: document.body.scrollWidth,
     bodyScrollHeight: document.body.scrollHeight,
   }));
-  assert.deepEqual(metrics, { innerWidth: width, innerHeight: height, dpr, docScrollWidth: width, docScrollHeight: height, bodyScrollWidth: width, bodyScrollHeight: height });
+  if (width !== undefined) assert.equal(metrics.innerWidth, width, "viewport width");
+  if (height !== undefined) assert.equal(metrics.innerHeight, height, "viewport height");
+  if (dpr !== undefined) assert.equal(metrics.dpr, dpr, "devicePixelRatio");
+  assert.ok(metrics.docScrollWidth <= metrics.innerWidth + 1, "page has horizontal scroll: docScrollWidth " + metrics.docScrollWidth + " > innerWidth " + metrics.innerWidth);
+  assert.ok(metrics.docScrollHeight <= metrics.innerHeight + 1, "page has vertical scroll: docScrollHeight " + metrics.docScrollHeight + " > innerHeight " + metrics.innerHeight);
+  assert.ok(metrics.bodyScrollWidth <= metrics.innerWidth + 1, "body overflows horizontally: " + metrics.bodyScrollWidth + " > " + metrics.innerWidth);
+  assert.ok(metrics.bodyScrollHeight <= metrics.innerHeight + 1, "body overflows vertically: " + metrics.bodyScrollHeight + " > " + metrics.innerHeight);
+  return metrics;
 }
 
 export async function visibleTextFonts(page) {

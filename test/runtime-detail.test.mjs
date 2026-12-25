@@ -39,12 +39,14 @@ test("detail overlay: dialog geometry & typography, inert shell, focus trap, ←
     await page.clickSelector("#openDetail");
     await waitDetail(page, "上证指数");
     const g = await page.evaluate(() => {
-      const rect = (sel) => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
+      const rect = (sel) => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
       const style = (sel) => getComputedStyle(document.querySelector(sel));
       const detail = document.querySelector("#detail");
       const shell = document.querySelector("#shell");
       return {
-        detail: rect("#detail"), hidden: detail.hidden, role: detail.getAttribute("role"), modal: detail.getAttribute("aria-modal"),
+        innerWidth, innerHeight,
+        detail: rect("#detail"), chart: rect("#detailChart"), plotBox: rect(".detail-plot"), legendBox: rect("#detailLegend"),
+        hidden: detail.hidden, role: detail.getAttribute("role"), modal: detail.getAttribute("aria-modal"),
         labelledby: detail.getAttribute("aria-labelledby"), describedby: detail.getAttribute("aria-describedby"), tabindex: detail.getAttribute("tabindex"),
         shellInert: shell.inert === true || shell.hasAttribute("inert"), shellAriaHidden: shell.getAttribute("aria-hidden"),
         active: document.activeElement ? document.activeElement.id : null,
@@ -70,7 +72,7 @@ test("detail overlay: dialog geometry & typography, inert shell, focus trap, ←
         crosshairHidden: document.querySelector("#crosshairLayer").hidden,
       };
     });
-    assert.deepEqual(g.detail, { x: 0, y: 0, w: 638, h: 360 });
+    assert.ok(Math.abs(g.detail.x) <= 0.75 && Math.abs(g.detail.y) <= 0.75 && Math.abs(g.detail.w - g.innerWidth) <= 0.75 && Math.abs(g.detail.h - g.innerHeight) <= 0.75, "detail dialog fills the viewport: " + JSON.stringify({ detail: g.detail, innerWidth: g.innerWidth, innerHeight: g.innerHeight }));
     assert.equal(g.hidden, false);
     assert.equal(g.role, "dialog");
     assert.equal(g.modal, "true");
@@ -87,12 +89,18 @@ test("detail overlay: dialog geometry & typography, inert shell, focus trap, ←
     assert.deepEqual(g.priceStyle, { fontSize: "42px", fontWeight: "800", lineHeight: "42px", color: EXPECTED_BY_CODE.sh000001.color });
     assert.equal(g.delta, "▲+3.70");
     assert.equal(g.pct, "+0.10%");
-    assert.deepEqual(g.plot, { x: 16, y: 94, w: 552, h: 136 });
-    assert.deepEqual(g.vol, { x: 16, y: 232, w: 552, h: 18 });
-    assert.deepEqual(g.axis, { x: 578, y: 94, w: 44, h: 136 });
-    assert.deepEqual(g.timeAxis, { x: 16, y: 252, w: 552, h: 14 });
-    assert.deepEqual(g.stats, { x: 16, y: 274, w: 606, h: 56 });
-    assert.ok(Math.abs(g.foot.y - 336) <= 0.75 && Math.abs(g.foot.h - 16) <= 0.75, "#detailFoot at y=336 h=16, got " + JSON.stringify(g.foot));
+    // Fluid detail geometry: SVG follows the measured plot box, parts stack without overlap, footer stays in the dialog.
+    assert.ok(g.plotBox.w > 0 && g.plotBox.h > 0 && Math.abs(g.plot.w - g.plotBox.w) <= 1.5 && Math.abs(g.plot.h - g.plotBox.h) <= 1.5, "detail SVG matches its measured .detail-plot container: " + JSON.stringify({ svg: g.plot, container: g.plotBox }));
+    assert.ok(g.vol.w > 0 && Math.abs(g.vol.w - g.plot.w) <= 1.5 && g.vol.h > 0 && g.vol.y >= g.plot.y + g.plot.h - 0.75, "volume SVG sits below the plot and shares its measured width");
+    assert.ok(g.axis.w > 0 && g.axis.h > 0 && g.axis.x >= g.plot.x + g.plot.w - 0.75 && Math.abs(g.axis.h - g.plot.h) <= 1.5, "price axis sits to the right of the plot");
+    assert.ok(g.timeAxis.w > 0 && g.timeAxis.h > 0 && g.timeAxis.y >= g.vol.y + g.vol.h - 0.75, "time axis sits below the volume SVG");
+    assert.ok(Math.abs(g.axis.x + g.axis.w - (g.chart.x + g.chart.w)) <= 1.5 || g.axis.x + g.axis.w <= g.chart.x + g.chart.w + 0.75, "price axis stays inside the detail chart");
+    assert.ok(g.legendBox.bottom <= g.chart.top + 1.5, "detail legend overlaps the chart: " + JSON.stringify({ legend: g.legendBox, chart: g.chart }));
+    assert.ok(g.chart.bottom <= g.stats.y + 1.5, "detail chart overlaps stats");
+    assert.ok(g.stats.w > 0 && g.stats.h > 0 && g.stats.x >= 0 && g.stats.x + g.stats.w <= g.innerWidth + 0.75, "detail stats stay inside viewport width");
+    assert.ok(g.stats.y + g.stats.h <= g.foot.y + 1.5, "detail stats overlap footer");
+    assert.ok(g.foot.h > 0 && g.foot.y >= 0 && g.foot.y + g.foot.h <= g.innerHeight + 0.5, "#detailFoot stays inside the viewport bottom");
+    assert.ok(g.plot.h >= 8, "detail plot has usable height: " + g.plot.h);
     assert.deepEqual(g.dt, ["今开", "最高", "最低", "昨收", "成交量", "成交额", "振幅", "时间"]);
     assert.deepEqual(g.dd, EXPECTED_BY_CODE.sh000001.detailStats);
     assert.equal(g.statCount, 8);
@@ -108,7 +116,7 @@ test("detail overlay: dialog geometry & typography, inert shell, focus trap, ←
     assert.equal(g.bodyView, "detail");
     const fonts = await visibleTextFonts(page);
     assert.deepEqual(fonts.offenders, []);
-    await assertNoPageOverflow(page, 638, 360, 2);
+    await assertNoPageOverflow(page);
 
     // Focus trap: Tab/Shift+Tab stay within [prev, next, line, candle, close].
     const seen = [];
@@ -185,6 +193,7 @@ test("detail overlay: dialog geometry & typography, inert shell, focus trap, ←
       label: document.querySelector("#detailChart").getAttribute("aria-label"),
       rects: document.querySelectorAll("#detailPlotSvg rect").length,
       plot: (() => { const r = document.querySelector("#detailPlotSvg").getBoundingClientRect(); return { w: r.width, h: r.height }; })(),
+      plotBox: (() => { const r = document.querySelector(".detail-plot").getBoundingClientRect(); return { w: r.width, h: r.height }; })(),
       storage: localStorage.getItem("atoll-astock-mode"),
       modeHint: document.querySelector("#modeHint").textContent.trim(),
     }));
@@ -195,7 +204,7 @@ test("detail overlay: dialog geometry & typography, inert shell, focus trap, ←
     assert.ok(candle.legend.includes("红涨") && candle.legend.includes("绿跌"), "candle detail legend: " + candle.legend);
     assert.match(candle.label, /K\s*线/);
     assert.ok(candle.rects >= 16, "detail candle chart draws 16 bodies, got " + candle.rects);
-    assert.deepEqual(candle.plot, { w: 552, h: 136 });
+    assert.ok(candle.plotBox.w > 0 && candle.plotBox.h > 0 && Math.abs(candle.plot.w - candle.plotBox.w) <= 1.5 && Math.abs(candle.plot.h - candle.plotBox.h) <= 1.5, "candle detail SVG follows the measured container: " + JSON.stringify({ svg: candle.plot, container: candle.plotBox }));
     assert.equal(candle.storage, "candle");
 
     // Esc closes, removes inert/aria-hidden and returns focus to #openDetail (the trigger).
@@ -245,22 +254,24 @@ test("detail crosshair: ?detail&crosshair=0.2 shows clamped tooltip at 10:18; po
         tipLeft: parseFloat(tipEl.style.left), tipTop: parseFloat(tipEl.style.top),
         tipInside: tipRect.left >= layerRect.left - 1 && tipRect.right <= layerRect.right + 1 && tipRect.top >= layerRect.top - 1 && tipRect.bottom <= layerRect.bottom + 1,
         layer: { x: layerRect.x, y: layerRect.y, w: layerRect.width, h: layerRect.height },
+        innerWidth, innerHeight,
         rows: document.querySelectorAll("#watchRows .row").length,
       };
     });
     assert.equal(tip.hidden, false);
     assert.ok(tip.text.includes(CROSSHAIR_20.time), "tooltip shows 10:18 at ratio 0.2: " + tip.text);
     assert.ok(tip.text.includes(CROSSHAIR_20.priceText), "tooltip shows the point price: " + tip.text);
-    assert.ok(Math.abs(tip.lineLeft - 0.2 * 552) <= 3, "crosshair x at 20% of the 552px plot, got " + tip.lineLeft);
-    assert.ok(Math.abs(tip.linePageX - (16 + 0.2 * 552)) <= 4, "crosshair page x matches plot x=16 + 20%: " + tip.linePageX);
-    assert.equal(tip.tipInside, true, "tooltip is clamped inside the 552×156 crosshair layer");
+    assert.ok(tip.layer.w > 0 && tip.layer.h > 0, "crosshair layer has measured size");
+    assert.ok(Math.abs(tip.lineLeft - 0.2 * tip.layer.w) <= 4, "crosshair x at 20% of the measured layer width: " + JSON.stringify({ lineLeft: tip.lineLeft, layerW: tip.layer.w }));
+    assert.ok(Math.abs(tip.linePageX - (tip.layer.x + 0.2 * tip.layer.w)) <= 4, "crosshair page x matches layer.x + 20%: " + tip.linePageX);
+    assert.equal(tip.tipInside, true, "tooltip is clamped inside the measured crosshair layer");
     assert.ok(tip.tipLeft >= 0 && tip.tipTop >= 0);
-    assert.deepEqual(tip.layer, { x: 16, y: 94, w: 552, h: 156 });
+    assert.ok(tip.layer.x >= 0 && tip.layer.y >= 0 && tip.layer.x + tip.layer.w <= tip.innerWidth + 0.75 && tip.layer.y + tip.layer.h <= tip.innerHeight + 0.75, "crosshair layer stays inside the viewport");
     assert.equal(tip.rows, 3);
 
     // Move the real pointer to the middle of the plot: tooltip updates to the 11:30 boundary.
-    await page.moveMouse(16 + 0.5 * 552, 94 + 70);
-    await page.waitFor(() => { const line = document.querySelector("#crosshairLine"); return Math.abs(parseFloat(line.style.left) - 276) < 10; }, { label: "pointer move updates crosshair" });
+    await page.moveMouse(tip.layer.x + 0.5 * tip.layer.w, tip.layer.y + tip.layer.h * 0.5);
+    await page.waitFor((layerW) => { const line = document.querySelector("#crosshairLine"); return Math.abs(parseFloat(line.style.left) - layerW * 0.5) < 10; }, { args: [tip.layer.w], label: "pointer move updates crosshair" });
     const moved = await page.evaluate(() => ({
       text: document.querySelector("#crosshairTip").textContent.replace(/\s+/g, " ").trim(),
       lineLeft: parseFloat(document.querySelector("#crosshairLine").style.left),
@@ -270,7 +281,7 @@ test("detail crosshair: ?detail&crosshair=0.2 shows clamped tooltip at 10:18; po
     assert.equal(moved.hidden, false);
     assert.notEqual(moved.text, tip.text);
     assert.ok(/11:30|13:00/.test(moved.text), "tooltip at 50% snaps to the 11:30/13:00 boundary: " + moved.text);
-    assert.ok(moved.lineLeft >= 266 && moved.lineLeft <= 286);
+    assert.ok(Math.abs(moved.lineLeft - tip.layer.w * 0.5) <= 10, "crosshair at 50% of the measured layer width: " + JSON.stringify({ lineLeft: moved.lineLeft, layerW: tip.layer.w }));
     assert.equal(moved.tip.inside, true);
 
     // Real pointer leaving the chart hides the crosshair.
@@ -322,6 +333,7 @@ test("deep links: unknown ?detail is ignored; combined ?mode=candle&detail=sh000
       detailLine: document.querySelector("#detailModeLine").getAttribute("aria-pressed"),
       plotRects: document.querySelectorAll("#detailPlotSvg rect").length,
       lineLeft: parseFloat(document.querySelector("#crosshairLine").style.left),
+      layerW: document.querySelector("#crosshairLayer").getBoundingClientRect().width,
       tip: document.querySelector("#crosshairTip").textContent.replace(/\s+/g, " ").trim(),
       storage: localStorage.getItem("atoll-astock-mode"),
       focused: document.querySelector("#focused").dataset.code,
@@ -334,7 +346,7 @@ test("deep links: unknown ?detail is ignored; combined ?mode=candle&detail=sh000
     assert.equal(state.detailLine, "false");
     assert.ok(state.plotRects >= 16, "combined URL draws candle bodies, got " + state.plotRects);
     // Candle crosshair snaps to slot centres: ratio 0.5 selects slot 8 -> (8 + 0.5) / 16 * 552 = 293.25.
-    assert.ok(Math.abs(state.lineLeft - ((8 + 0.5) / 16) * 552) <= 8, "candle crosshair snaps to a slot centre: " + state.lineLeft);
+    assert.ok(Math.abs(state.lineLeft - ((8 + 0.5) / 16) * state.layerW) <= 8, "candle crosshair snaps to a slot centre in the measured layer: " + JSON.stringify({ lineLeft: state.lineLeft, layerW: state.layerW }));
     assert.ok(/11:30|13:00/.test(state.tip), "tooltip at 50%: " + state.tip);
     assert.equal(state.focused, "sh000688");
     assert.deepEqual(state.current, [null, "true", null]);
@@ -344,7 +356,7 @@ test("deep links: unknown ?detail is ignored; combined ?mode=candle&detail=sh000
   }
 });
 
-test("detail header: 贵州茅台 and 沪深300ETF are shown in full (no ellipsis/clipping), head row has no overflow and close button stays inside 622", { skip, timeout: 30000 }, async () => {
+test("detail header: 贵州茅台 and 沪深300ETF are shown in full (no ellipsis/clipping), head row has no overflow and controls stay inside the viewport", { skip, timeout: 30000 }, async () => {
   const app = await openApp({ fixture: makeSnapshot({ items: [itemFor("sh600519"), itemFor("sh510300")] }) });
   const { page, server } = app;
   try {
@@ -359,6 +371,7 @@ test("detail header: 贵州茅台 and 沪深300ETF are shown in full (no ellipsi
       const headRect = rect(head);
       const children = Array.from(head.children).map((el) => ({ cls: el.className || el.id, rect: rect(el), right: rect(el).right }));
       return {
+        innerWidth,
         name: name.textContent.trim(),
         nameScrollWidth: name.scrollWidth, nameClientWidth: name.clientWidth,
         nameScrollHeight: name.scrollHeight, nameClientHeight: name.clientHeight,
@@ -386,7 +399,7 @@ test("detail header: 贵州茅台 and 沪深300ETF are shown in full (no ellipsi
     assert.ok(m.titleScrollWidth <= m.titleClientWidth + 1, "detail title box must not clip 贵州茅台");
     assert.ok(m.headScrollWidth <= m.headClientWidth + 1, "detail head must not overflow horizontally");
     for (const child of m.children) assert.ok(child.rect.right <= m.headRect.right + 0.75, "head child overflows the head row: " + child.cls + " right=" + child.right);
-    assert.ok(m.closeRect.right <= 622.75 && m.closeRect.x >= 16, "close button stays inside x=16..622, got right=" + m.closeRect.right);
+    assert.ok(m.headRect.right <= m.innerWidth + 0.75 && m.closeRect.x >= m.headRect.x - 0.75 && m.closeRect.right <= m.headRect.right + 0.75, "close button stays inside the fluid detail head/viewport, got " + JSON.stringify({ close: m.closeRect, head: m.headRect, innerWidth: m.innerWidth }));
     assert.ok(m.priceRect.right <= m.segRect.x + 0.5, "price does not overlap the mode seg control");
     await page.press("Escape");
     await page.waitFor(() => document.querySelector("#detail").hidden, { label: "detail closed" });
@@ -400,16 +413,16 @@ test("detail header: 贵州茅台 and 沪深300ETF are shown in full (no ellipsi
     assert.equal(m.name, "沪深300ETF");
     assert.equal(m.code, "SH · 510300");
     assert.equal(m.price, "4.12");
-    assert.equal(m.titleMaxWidth, "110px", "detail title max-width follows the design's 110px");
     assert.ok(m.nameScrollWidth <= m.nameClientWidth + 1, "沪深300ETF must not be ellipsized: scrollWidth " + m.nameScrollWidth + " > clientWidth " + m.nameClientWidth);
+    assert.ok(m.nameMaxWidth === "none" || parseFloat(m.nameMaxWidth) > 0, "detail title has a valid fluid/max width constraint: " + m.nameMaxWidth);
     assert.ok(m.titleScrollWidth <= m.titleClientWidth + 1, "detail title box must not clip 沪深300ETF");
     assert.ok(m.headScrollWidth <= m.headClientWidth + 1, "ETF detail head must not overflow horizontally");
     for (const child of m.children) assert.ok(child.rect.right <= m.headRect.right + 0.75, "head child overflows the head row: " + child.cls + " right=" + child.right);
-    assert.ok(m.closeRect.right <= 622.75 && m.closeRect.x >= 16, "close button stays inside x=16..622 with the ETF header");
+    assert.ok(m.headRect.right <= m.innerWidth + 0.75 && m.closeRect.x >= m.headRect.x - 0.75 && m.closeRect.right <= m.headRect.right + 0.75, "close button stays inside the fluid detail head with the ETF header");
     assert.ok(m.priceRect.right <= m.segRect.x + 0.5, "ETF price does not overlap the mode seg control");
     const headerText = await page.evaluate(() => document.querySelector(".detail-head").innerText.replace(/\s+/g, " ").trim());
     assert.ok(headerText.includes("沪深300ETF") && headerText.includes("SH · 510300") && headerText.includes("4.12"), "ETF header text: " + headerText);
-    await assertNoPageOverflow(page, 638, 360, 2);
+    await assertNoPageOverflow(page);
     await assertClean(page);
     await assertLocalRequestsOnly(page, server);
   } finally {

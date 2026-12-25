@@ -61,6 +61,9 @@ async function dragState(page) {
       activeCode: document.activeElement?.closest?.(".row")?.dataset.code ?? null,
       activeClass: document.activeElement?.className ?? null,
       scrollTop: document.querySelector("#watchlist").scrollTop,
+      innerWidth, innerHeight,
+      watchlistRect: (() => { const r = document.querySelector("#watchlist").getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })(),
+      placeholderRect: placeholder ? (() => { const r = placeholder.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })() : null,
     };
   });
 }
@@ -106,6 +109,8 @@ test("edit mode: toggle via button/E/Esc, handles 24×36 with 6 dots, remove 28�
         picks: rows.map((row) => { const p = row.querySelector(".row-pick"); const name = row.querySelector(".cell-name"); const quote = row.querySelector(".cell-quote"); const spark = row.querySelector(".row-spark"); return { tabIndex: p.tabIndex, ...rect(p), nameWidth: rect(name).w, quoteWidth: rect(quote).w, sparkDisplay: getComputedStyle(spark).display }; }),
         rowsScrollWidth: document.querySelector("#watchRows").scrollWidth,
         rowsClientWidth: document.querySelector("#watchRows").clientWidth,
+        rowsTop: document.querySelector("#watchRows").getBoundingClientRect().top,
+        watchlistWidth: document.querySelector("#watchlist").getBoundingClientRect().width,
         active: { className: document.activeElement?.className ?? null, id: document.activeElement?.id ?? null },
       };
     });
@@ -117,8 +122,8 @@ test("edit mode: toggle via button/E/Esc, handles 24×36 with 6 dots, remove 28�
     assert.equal(editing.describedby, "reorderHint");
     assert.ok(editing.reorderHint.includes("空格") && editing.reorderHint.includes("Esc"), "reorderHint copy: " + editing.reorderHint);
     editing.rowBoxes.forEach((row, index) => {
-      assert.ok(Math.abs(row.w - 236) <= 0.75 && Math.abs(row.h - 46) <= 0.75, "edit row keeps 236×46: " + JSON.stringify(row));
-      assert.ok(Math.abs(row.y - (74 + 46 * index)) <= 0.75);
+      assert.ok(Math.abs(row.w - editing.watchlistWidth) <= 0.75 && Math.abs(row.h - 46) <= 0.75, "edit row spans the fluid list width and keeps 46 height: " + JSON.stringify(row));
+      assert.ok(Math.abs(row.y - (editing.rowsTop + 46 * index)) <= 0.75, "edit row pitch 46 from the fluid list top");
     });
     editing.handles.forEach((handle, index) => {
       assert.equal(handle.hidden, false);
@@ -138,9 +143,10 @@ test("edit mode: toggle via button/E/Esc, handles 24×36 with 6 dots, remove 28�
     });
     editing.picks.forEach((pick) => {
       assert.equal(pick.tabIndex, -1, "row-pick leaves the tab order in edit mode");
-      assert.ok(Math.abs(pick.w - 164) <= 1, "edit .row-pick width ~164, got " + pick.w);
-      assert.ok(Math.abs(pick.nameWidth - 92) <= 1.5, "edit .cell-name width ~92, got " + pick.nameWidth);
-      assert.ok(Math.abs(pick.quoteWidth - 60) <= 1, "edit .cell-quote width ~60, got " + pick.quoteWidth);
+      assert.ok(pick.w > 100 && pick.w <= editing.watchlistWidth, "edit .row-pick keeps a usable fluid width: " + pick.w);
+      assert.ok(pick.nameWidth > 40 && pick.nameWidth < pick.w, "edit .cell-name keeps a usable fluid width: " + pick.nameWidth);
+      assert.ok(pick.quoteWidth > 30 && pick.quoteWidth < pick.w, "edit .cell-quote keeps a usable width: " + pick.quoteWidth);
+      assert.ok(pick.nameWidth + pick.quoteWidth <= pick.w + 1, "edit cells fit inside the pick area");
       assert.equal(pick.sparkDisplay, "none", "row spark is hidden in edit mode");
     });
     assert.ok(editing.rowsScrollWidth <= editing.rowsClientWidth, "edit rows must not overflow horizontally");
@@ -238,13 +244,13 @@ test("pointer drag: handle-only start, 4px threshold, ghost/placeholder/indicato
     state = await dragState(page);
     assert.equal(state.dragging, true, "moving beyond 4px starts the drag");
     assert.equal(state.ghostHidden, false, "ghost appears");
-    assert.deepEqual(state.ghostOffset, { w: 228, h: 46 }, "ghost is 228×46");
-    assert.ok(state.ghostRect.x >= 15 && state.ghostRect.x <= 17, "ghost left is ~16, got " + state.ghostRect.x);
+    assert.ok(state.ghostOffset.h === 46 && state.ghostOffset.w > 100 && state.ghostOffset.w <= state.placeholderRect.w + 0.75, "ghost mirrors the row height/width without exceeding the fluid row: " + JSON.stringify(state.ghostOffset) + " row=" + state.placeholderRect.w);
+    assert.ok(state.ghostRect.x >= state.watchlistRect.x - 8 && state.ghostRect.x + state.ghostRect.w <= state.watchlistRect.x + state.watchlistRect.w + 8, "ghost stays aligned near the fluid list: " + JSON.stringify({ ghost: state.ghostRect, list: state.watchlistRect }));
     assert.equal(state.placeholderCode, "sh000001", "source row becomes a placeholder");
     assert.equal(state.indicatorHidden, false, "drop indicator appears when toIndex differs");
-    assert.ok(Math.abs(state.indicatorRect.w - 216) <= 0.75 && Math.abs(state.indicatorRect.h - 2) <= 0.75, "indicator is 216×2: " + JSON.stringify(state.indicatorRect));
-    assert.ok(Math.abs(state.indicatorRect.x - 20) <= 0.75, "indicator left is 20, got " + state.indicatorRect.x);
-    assert.ok(state.indicatorRect.y > 74, "indicator moves below the source row");
+    assert.ok(state.indicatorRect.w > 100 && state.indicatorRect.w <= state.watchlistRect.w + 0.75 && Math.abs(state.indicatorRect.h - 2) <= 0.75, "indicator spans a usable fluid width at 2px height: " + JSON.stringify(state.indicatorRect));
+    assert.ok(state.indicatorRect.x >= state.watchlistRect.x - 0.75 && state.indicatorRect.x + state.indicatorRect.w <= state.watchlistRect.x + state.watchlistRect.w + 0.75, "indicator stays inside the list width: " + JSON.stringify({ indicator: state.indicatorRect, list: state.watchlistRect }));
+    assert.ok(state.indicatorRect.y > state.placeholderRect.y + 10, "indicator moves below the source row");
     assert.deepEqual(state.order, ["sh000001", "sh000688", "sz399006"], "DOM order does not change during drag");
     await page.mouseMoveButtons(handle.x, target.y);
     state = await dragState(page);
@@ -311,7 +317,7 @@ test("pointer drag: handle-only start, 4px threshold, ghost/placeholder/indicato
     assert.equal(state.ghostHidden, false);
     assert.equal(state.placeholderCode, "sh000001");
     assert.equal(state.indicatorHidden, false);
-    assert.ok(Math.abs(state.indicatorRect.y - 74) <= 1, "upward indicator sits above the target row at y=74, got " + state.indicatorRect.y);
+    assert.ok(Math.abs(state.indicatorRect.y - state.watchlistRect.y) <= 1, "upward indicator sits above the first target row at the fluid list top, got " + state.indicatorRect.y + " vs " + state.watchlistRect.y);
     assert.deepEqual(state.order, ["sh000688", "sz399006", "sh000001"], "order untouched until drop");
     await page.mouseUp(handle.x, topRow.y);
     await page.waitFor(() => JSON.stringify(Array.from(document.querySelectorAll("#watchRows .row")).map((row) => row.dataset.code)) === JSON.stringify(["sh000001", "sh000688", "sz399006"]), { label: "upward drop applied" });
@@ -963,16 +969,18 @@ test("auto-scroll while dragging 30 items: rAF scrolls in the 28px hot zones, gh
   try {
     await waitReady(page, { rows: 30, timeoutMs: 9000 });
     await enterEditWithKeyboard(page, "sh605000");
-    const metrics = await page.evaluate(() => { const w = document.querySelector("#watchlist"); return { scrollHeight: w.scrollHeight, clientHeight: w.clientHeight, top: w.getBoundingClientRect().top, bottom: w.getBoundingClientRect().bottom }; });
-    assert.equal(metrics.clientHeight, 252);
+    const metrics = await page.evaluate(() => { const w = document.querySelector("#watchlist"); const r = w.getBoundingClientRect(); const head = document.querySelector(".list-head").getBoundingClientRect(); const footer = document.querySelector("#footer").getBoundingClientRect(); return { scrollHeight: w.scrollHeight, clientHeight: w.clientHeight, top: r.top, bottom: r.bottom, headBottom: head.bottom, footerTop: footer.top, innerHeight }; });
+    assert.ok(metrics.clientHeight > 0 && metrics.clientHeight < metrics.scrollHeight, "30 rows make the list internally scrollable in a usable viewport: " + JSON.stringify(metrics));
     assert.ok(metrics.scrollHeight >= 30 * 46, "30 rows make the list scrollable: " + metrics.scrollHeight);
-    assert.equal(metrics.top, 74);
-    assert.equal(metrics.bottom, 326);
+    assert.ok(Math.abs(metrics.top - metrics.headBottom) <= 0.75, "list starts below its head");
+    assert.ok(metrics.bottom <= metrics.footerTop + 0.75 && metrics.bottom <= metrics.innerHeight + 0.5, "list ends above the visible footer");
     const handle = await handleCenter(page, "sh605000");
     assert.ok(handle, "first row handle exists");
+    const bottomHotY = metrics.bottom - 8; // inside the bottom 28px hot zone
+    const exitHotY = metrics.bottom - 32; // above the hot zone, on the last visible row
     await page.mouseDown(handle.x, handle.y);
     // Move into the bottom 28px hot zone.
-    await page.mouseMoveButtons(handle.x, 318);
+    await page.mouseMoveButtons(handle.x, bottomHotY);
     await page.waitFor(() => document.querySelector("#watchlist").scrollTop > 20, { timeoutMs: 2500, label: "auto-scroll downward started" });
     let state = await dragState(page);
     assert.equal(state.ghostHidden, false, "ghost visible while auto-scrolling");
@@ -980,11 +988,11 @@ test("auto-scroll while dragging 30 items: rAF scrolls in the 28px hot zones, gh
     assert.equal(state.indicatorHidden, false);
     await page.waitFor(() => { const w = document.querySelector("#watchlist"); return w.scrollTop >= w.scrollHeight - w.clientHeight - 2; }, { timeoutMs: 3000, label: "auto-scroll reached the bottom" });
     // Move out of the hot zone onto the last row (at the bottom of the scrolled viewport) and drop.
-    await page.mouseMoveButtons(handle.x, 296);
+    await page.mouseMoveButtons(handle.x, exitHotY);
     await sleep(80);
     state = await dragState(page);
     assert.equal(state.indicatorHidden, false, "indicator shown while dropping near the end");
-    await page.mouseUp(handle.x, 296);
+    await page.mouseUp(handle.x, exitHotY);
     await waitPutCount(server, 1);
     await page.waitFor(() => { const rows = Array.from(document.querySelectorAll("#watchRows .row")); return rows.length === 30 && rows[29].dataset.code === "sh605000"; }, { label: "row moved to the end" });
     const after = await page.evaluate(() => {
@@ -1029,7 +1037,7 @@ test("auto-scroll while dragging 30 items: rAF scrolls in the 28px hot zones, gh
     await sleep(250);
     assert.equal(await page.evaluate(() => document.querySelector("#watchlist").scrollTop), heldScroll, "auto-scroll stops after release");
     assert.equal(server.ctx.puts.length, 1);
-    await assertNoPageOverflow(page, 638, 360, 2);
+    await assertNoPageOverflow(page);
     await assertClean(page);
     await assertLocalRequestsOnly(page, server);
   } finally {

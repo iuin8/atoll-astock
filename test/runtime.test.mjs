@@ -1,4 +1,4 @@
-// v3 headless acceptance: core 638×360 layout, visual semantics, charts and modes.
+// v4 headless acceptance: fluid layout invariants, visual semantics, charts and modes.
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { findChrome, launchBrowser, sleep } from "./support/chrome.mjs";
@@ -36,20 +36,30 @@ async function closeApp({ server, page }) {
   await server.close();
 }
 
-test("layout geometry: 638×360@2x stage, topbar, workspace panels, footer, 46px rows and focused chart boxes", { skip, timeout: 40000 }, async () => {
+test("layout invariants: stage fills the viewport, topbar/workspace/footer stack, panes contain 46px rows, and focused chart boxes match measured containers", { skip, timeout: 40000 }, async () => {
   const app = await openApp();
   const { page, server } = app;
   try {
     await waitReady(page, { rows: 3 });
+    await page.waitFor(() => {
+      const plot = document.querySelector("#focusPlot");
+      const svg = document.querySelector("#focusPlotSvg");
+      if (!plot || !svg) return false;
+      const pr = plot.getBoundingClientRect();
+      const sr = svg.getBoundingClientRect();
+      return pr.width > 0 && pr.height > 0 && sr.width > 0 && sr.height > 0 && Math.abs(sr.width - pr.width) <= 1.5 && Math.abs(sr.height - pr.height) <= 1.5;
+    }, { timeoutMs: 2500, label: "focus chart measured" });
     const g = await page.evaluate(() => {
-      const rect = (sel) => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
+      const rect = (sel) => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
       const style = (sel) => { const el = document.querySelector(sel); return el ? getComputedStyle(el) : null; };
       const watchlist = document.querySelector("#watchlist");
       return {
+        innerWidth, innerHeight, dpr: devicePixelRatio,
+        scrolling: { w: document.scrollingElement.scrollWidth, h: document.scrollingElement.scrollHeight },
         stage: rect(".stage"), shell: rect("#shell"), topbar: rect("#topbar"), workspace: rect("#workspace"),
         watchPane: rect("#watchPane"), focusPane: rect("#focusPane"), footer: rect("#footer"),
-        listHead: rect(".list-head"), watchlist: rect("#watchlist"),
-        rows: Array.from(document.querySelectorAll("#watchRows .row")).map((row) => { const r = row.getBoundingClientRect(); return { code: row.dataset.code, index: row.dataset.index, x: r.x, y: r.y, w: r.width, h: r.height }; }),
+        listHead: rect(".list-head"), watchlist: rect("#watchlist"), focusPlot: rect("#focusPlot"), focusChart: rect("#focusChart"),
+        rows: Array.from(document.querySelectorAll("#watchRows .row")).map((row) => { const r = row.getBoundingClientRect(); return { code: row.dataset.code, index: row.dataset.index, x: r.x, y: r.y, w: r.width, h: r.height, top: r.top, bottom: r.bottom, left: r.left, right: r.right }; }),
         addRow: rect("#addRowBtn"),
         stageRadius: style(".stage").borderRadius, watchRadius: style("#watchPane").borderRadius, focusRadius: style("#focusPane").borderRadius,
         watchOverflowY: style("#watchlist").overflowY,
@@ -62,34 +72,58 @@ test("layout geometry: 638×360@2x stage, topbar, workspace panels, footer, 46px
         activeBeforeWidth: getComputedStyle(document.querySelector("#watchRows .row.is-active"), "::before").width,
       };
     });
-    expectRect(g.stage, { x: 0, y: 0, w: 638, h: 360 }, ".stage");
+    assert.equal(g.dpr, 2);
+    assert.ok(g.scrolling.w <= g.innerWidth + 1 && g.scrolling.h <= g.innerHeight + 1, "page must not scroll at the test viewport");
+    // Stage fills the viewport; topbar/workspace/footer stack vertically inside it.
+    assert.ok(g.stage && Math.abs(g.stage.w - g.innerWidth) <= 0.75 && Math.abs(g.stage.h - g.innerHeight) <= 0.75, ".stage must fill viewport exactly: " + JSON.stringify(g.stage));
     assert.equal(g.stageRadius, "22px");
-    expectRect(g.topbar, { x: 12, y: 8, w: 614, h: 32 }, "#topbar");
-    expectRect(g.workspace, { x: 12, y: 48, w: 614, h: 278 }, "#workspace");
-    expectRect(g.watchPane, { x: 12, y: 48, w: 236, h: 278 }, "#watchPane");
-    expectRect(g.focusPane, { x: 258, y: 48, w: 368, h: 278 }, "#focusPane");
-    expectRect(g.footer, { x: 12, y: 332, w: 614, h: 20 }, "#footer");
-    assert.equal(g.watchRadius, "14px");
+    for (const [name, box] of [["topbar", g.topbar], ["workspace", g.workspace], ["watchPane", g.watchPane], ["focusPane", g.focusPane], ["footer", g.footer]]) {
+      assert.ok(box && box.w > 0 && box.h > 0, name + " has no size");
+      assert.ok(box.left >= -0.5 && box.right <= g.innerWidth + 0.5 && box.top >= -0.5 && box.bottom <= g.innerHeight + 0.5, name + " outside viewport");
+    }
     assert.equal(g.focusRadius, "14px");
-    expectRect(g.listHead, { x: 12, y: 48, w: 236, h: 26 }, ".list-head");
-    expectRect(g.watchlist, { x: 12, y: 74, w: 236, h: 252 }, "#watchlist");
+    assert.equal(g.watchRadius, "14px");
+    assert.ok(g.topbar.bottom <= g.workspace.top + 0.75, "topbar overlaps workspace");
+    assert.ok(g.workspace.bottom <= g.footer.top + 0.75, "workspace overlaps footer");
+    assert.ok(g.focusPane.left - g.watchPane.right >= 2, "panes must have a gap");
+    assert.ok(g.watchPane.left >= g.workspace.left - 0.75 && g.focusPane.right <= g.workspace.right + 0.75, "panes must stay within workspace");
+    assert.ok(g.watchPane.w >= 199.5 && g.focusPane.w >= 279.5, "pane minimum widths");
+    assert.ok(Math.abs(g.watchPane.top - g.workspace.top) <= 1.5 && Math.abs(g.watchPane.bottom - g.workspace.bottom) <= 1.5, "panes fill workspace height");
+    assert.ok(Math.abs(g.focusPane.top - g.workspace.top) <= 1.5 && Math.abs(g.focusPane.bottom - g.workspace.bottom) <= 1.5, "focus pane fills workspace height");
+    // List head + internal list + rows + add row.
+    assert.ok(Math.abs(g.listHead.h - 26) <= 0.6, "list head height 26");
+    assert.ok(Math.abs(g.listHead.w - g.watchPane.w) <= 0.75, "list head spans watch pane");
+    assert.ok(Math.abs(g.watchlist.top - g.listHead.bottom) <= 0.75, "watchlist starts below the list head");
+    assert.ok(Math.abs(g.watchlist.w - g.watchPane.w) <= 0.75, "watchlist spans watch pane width");
+    assert.ok(g.watchlist.bottom <= g.watchPane.bottom + 0.75, "watchlist extends outside watch pane");
     assert.equal(g.watchOverflowY, "auto");
     assert.equal(g.watchScrollbarWidth, "none", "watchlist hides its scrollbar");
     assert.ok(g.watchScrollWidth <= g.watchClientWidth, "watchlist must not scroll horizontally");
     assert.deepEqual(g.rows.map((row) => row.code), ["sh000001", "sh000688", "sz399006"]);
     assert.deepEqual(g.rows.map((row) => row.index), ["0", "1", "2"]);
     g.rows.forEach((row, index) => {
-      expectRect(row, { x: 12, y: 74 + 46 * index, w: 236, h: 46 }, ".row[" + row.code + "]", 0.6);
+      assert.ok(Math.abs(row.h - 46) <= 0.6, ".row[" + row.code + "] height 46, got " + row.h);
+      assert.ok(Math.abs(row.w - g.watchClientWidth) <= 1, ".row[" + row.code + "] spans the fluid list width");
+      assert.ok(Math.abs(row.top - (g.watchlist.top + 46 * index)) <= 1, ".row[" + row.code + "] stacked at 46px pitch");
+      assert.ok(row.left >= g.watchPane.left - 0.75 && row.right <= g.watchPane.right + 0.75, ".row inside watch pane: " + JSON.stringify({ row: { left: row.left, right: row.right }, pane: { left: g.watchPane.left, right: g.watchPane.right } }));
     });
-    expectRect(g.addRow, { x: 12, y: 212, w: 236, h: 46 }, "#addRowBtn");
+    assert.ok(Math.abs(g.addRow.h - 38) <= 0.75, "add row height follows --add-row-h (38), got " + g.addRow.h);
+    assert.ok(Math.abs(g.addRow.w - g.watchClientWidth) <= 1, "add row spans the fluid list width");
+    assert.ok(Math.abs(g.addRow.top - g.rows[g.rows.length - 1].bottom) <= 1, "add row follows the last row");
     assert.equal(g.bodyView, "main");
     assert.equal(g.bodyMode, "line");
     assert.equal(g.bodyConnection, "online");
-    // Focused panel geometry (DESIGN-v3 §B.3).
-    expectXYWH(g.focusPlotSvg, 270, 155, 344, 74, "#focusPlotSvg", 0.75);
-    expectXYWH(g.focusVolSvg, 270, 231, 344, 12, "#focusVolSvg", 0.75);
-    expectXYWH(g.focusTimeAxis, 270, 245, 344, 12, "#focusTimeAxis", 0.75);
-    expectXYWH(g.focusStats, 270, 265, 344, 48, "#focusStats", 0.75);
+    // Focused chart geometry: measured to the container, stacked without overlap above stats.
+    assert.ok(g.focusPlotSvg && g.focusPlotSvg.w > 0 && g.focusPlotSvg.h > 0, "focus price SVG visible size");
+    assert.ok(Math.abs(g.focusPlotSvg.w - g.focusPlot.w) <= 1.5 && Math.abs(g.focusPlotSvg.h - g.focusPlot.h) <= 1.5, "focus SVG matches #focusPlot measured container");
+    assert.ok(g.focusVolSvg && Math.abs(g.focusVolSvg.w - g.focusPlotSvg.w) <= 1.5 && g.focusVolSvg.h > 0, "volume SVG shares measured plot width");
+    assert.ok(g.focusTimeAxis && Math.abs(g.focusTimeAxis.w - g.focusPlotSvg.w) <= 1.5 && g.focusTimeAxis.h > 0, "time axis shares measured plot width");
+    assert.ok(g.focusPlotSvg.bottom <= g.focusVolSvg.top + 1.5, "plot overlaps volume");
+    assert.ok(g.focusVolSvg.bottom <= g.focusTimeAxis.top + 1.5, "volume overlaps time axis");
+    assert.ok(g.focusTimeAxis.bottom <= g.focusStats.top + 1.5, "time axis overlaps stats");
+    assert.ok(g.focusStats.h > 0 && g.focusStats.w > 0, "stats visible");
+    assert.ok(g.focusStats.bottom <= g.focusPane.bottom + 0.75, "stats overflow focus pane");
+    assert.ok(g.focusChart.bottom <= g.focusStats.top + 1.5, "focus chart overlaps stats");
     assert.equal(g.activeRow, "sh000001", "first row is selected by default");
     assert.ok(parseFloat(g.activeBeforeWidth) >= 2, "selected row shows a warm-gold rail (>=2px), got " + g.activeBeforeWidth);
     await assertNoPageOverflow(page, 638, 360, 2);
@@ -138,7 +172,7 @@ test("visual semantics: row/focus typography, direction colours, stats and aria 
         pctStyle: { fontSize: style('#watchRows .row .pct').fontSize, fontWeight: style('#watchRows .row .pct').fontWeight },
         priceColors: [row0, row1, row2].map((row) => getComputedStyle(row.querySelector(".price")).color),
         pctColors: [row0, row1, row2].map((row) => getComputedStyle(row.querySelector(".pct")).color),
-        cellName: rect('#watchRows .row .cell-name'), rowSpark: rect('#watchRows .row .row-spark'), cellQuote: rect('#watchRows .row .cell-quote'),
+        rowPick: rect('#watchRows .row .row-pick'), cellName: rect('#watchRows .row .cell-name'), rowSpark: rect('#watchRows .row .row-spark'), cellQuote: rect('#watchRows .row .cell-quote'),
         quoteAlign: getComputedStyle(document.querySelector('#watchRows .row .cell-quote')).textAlign,
         priceRight: (() => { const p = row0.querySelector('.price').getBoundingClientRect(); const q = row0.querySelector('.cell-quote').getBoundingClientRect(); return q.right - p.right; })(),
         sparkVisible: getComputedStyle(document.querySelector('#watchRows .row .row-spark')).visibility,
@@ -166,9 +200,13 @@ test("visual semantics: row/focus typography, direction colours, stats and aria 
     assert.deepEqual(v.pctStyle, { fontSize: "11px", fontWeight: "600" });
     assert.deepEqual(v.priceColors, expected.map((item) => item.color), "row price colours use v3 direction tokens");
     assert.deepEqual(v.pctColors, expected.map((item) => item.color), "row pct colours use v3 direction tokens");
-    assert.ok(Math.abs(v.cellName.w - 104) <= 1, "name block width ~104, got " + v.cellName.w);
+    // Fluid row grid: name takes the remaining width; spark and quote keep their fixed control columns without overlap.
+    assert.ok(v.cellName.w > 40 && v.cellName.w < v.rowPick.w, "name block keeps a usable fluid width: " + v.cellName.w);
+    assert.ok(v.cellName.x + v.cellName.w <= v.rowSpark.x + 1, "name column does not overlap spark: " + JSON.stringify({ name: v.cellName, spark: v.rowSpark }));
     assert.ok(Math.abs(v.rowSpark.w - 44) <= 1 && Math.abs(v.rowSpark.h - 18) <= 1, "row spark 44×18, got " + v.rowSpark.w + "×" + v.rowSpark.h);
+    assert.ok(v.rowSpark.x + v.rowSpark.w <= v.cellQuote.x + 1, "spark column does not overlap quote");
     assert.ok(Math.abs(v.cellQuote.w - 60) <= 1, "quote block width ~60, got " + v.cellQuote.w);
+    assert.ok(v.cellQuote.x + v.cellQuote.w <= v.rowPick.x + v.rowPick.w + 0.75, "quote column stays inside the fluid row pick area");
     assert.equal(v.quoteAlign, "right");
     assert.ok(Math.abs(v.priceRight) <= 1.5, "row price is right-aligned inside the quote cell");
     assert.equal(v.sparkVisible, "visible");
@@ -230,6 +268,7 @@ test("charts & modes: line default, 1/2 keys switch 16-slot candles, localStorag
         plotMarks: count("#focusPlotSvg path") + count("#focusPlotSvg polyline") + count("#focusPlotSvg line"),
         volBars: count("#focusVolSvg rect") + count("#focusVolSvg path") + count("#focusVolSvg line"),
         plotSize: svgRect("#focusPlotSvg"), volSize: svgRect("#focusVolSvg"), timeSize: svgRect("#focusTimeAxis"),
+        plotRect: svgRect("#focusPlot"),
         linePressed: document.querySelector("#focusModeLine").getAttribute("aria-pressed"),
         candlePressed: document.querySelector("#focusModeCandle").getAttribute("aria-pressed"),
         legendMode: document.querySelector("#focusLegendMode").textContent.trim(),
@@ -241,9 +280,11 @@ test("charts & modes: line default, 1/2 keys switch 16-slot candles, localStorag
     });
     assert.ok(initial.plotMarks >= 3, "line chart draws price, average and baseline marks, got " + initial.plotMarks);
     assert.ok(initial.volBars >= 1, "volume marks rendered");
-    assert.deepEqual(initial.plotSize, { w: 344, h: 74 });
-    assert.deepEqual(initial.volSize, { w: 344, h: 12 });
-    assert.deepEqual(initial.timeSize, { w: 344, h: 12 });
+    assert.ok(initial.plotRect.w > 0 && initial.plotRect.h > 0, "measured focus plot container has size");
+    assert.ok(Math.abs(initial.plotSize.w - initial.plotRect.w) <= 1.5 && Math.abs(initial.plotSize.h - initial.plotRect.h) <= 1.5, "focus SVG follows the measured container: " + JSON.stringify({ svg: initial.plotSize, container: initial.plotRect }));
+    assert.ok(initial.plotSize.h > 0 && initial.plotSize.w > 0, "focus SVG has positive size");
+    assert.ok(Math.abs(initial.volSize.w - initial.plotSize.w) <= 1.5 && initial.volSize.h > 0, "volume SVG shares measured width");
+    assert.ok(Math.abs(initial.timeSize.w - initial.plotSize.w) <= 1.5 && initial.timeSize.h > 0, "time axis shares measured width");
     assert.equal(initial.linePressed, "true");
     assert.equal(initial.candlePressed, "false");
     assert.equal(initial.legendMode, "分时 · 全天");
@@ -265,6 +306,7 @@ test("charts & modes: line default, 1/2 keys switch 16-slot candles, localStorag
         chartLabel: document.querySelector("#focusChart").getAttribute("aria-label"),
         rects: count("#focusPlotSvg rect"),
         plotSize: svgRect("#focusPlotSvg"),
+        plotRect: svgRect("#focusPlot"),
         storageMode: localStorage.getItem("atoll-astock-mode"),
         rowsSame: Array.from(document.querySelectorAll("#watchRows .row")).every((row, index) => row === window.__rowRefs[index]),
         priceSame: document.querySelector("#focusedPrice") === window.__priceRef,
@@ -279,7 +321,8 @@ test("charts & modes: line default, 1/2 keys switch 16-slot candles, localStorag
     assert.match(candle.modeHint, /15分钟K线/);
     assert.match(candle.chartLabel, /K\s*线/);
     assert.ok(candle.rects >= 16, "16 candle bodies expected, got " + candle.rects);
-    assert.deepEqual(candle.plotSize, { w: 344, h: 74 });
+    assert.ok(candle.plotRect.w > 0 && candle.plotRect.h > 0 && Math.abs(candle.plotSize.w - candle.plotRect.w) <= 1.5 && Math.abs(candle.plotSize.h - candle.plotRect.h) <= 1.5, "candle SVG follows the measured container");
+    assert.ok(Math.abs(candle.plotSize.w - initial.plotSize.w) <= 1.5 && Math.abs(candle.plotSize.h - initial.plotSize.h) <= 1.5, "mode switch keeps the same measured chart size");
     assert.equal(candle.storageMode, "candle");
     assert.equal(candle.rowsSame, true, "mode switch must not rebuild rows");
     assert.equal(candle.priceSame, true, "mode switch must not rebuild #focusedPrice");

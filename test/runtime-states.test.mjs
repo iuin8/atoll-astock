@@ -48,7 +48,7 @@ test("loading state: skeleton fills final geometry with aria-busy, then first pa
         fskChart: rect(".fsk-chart"), fskStats: rect(".fsk-stats"),
         focusedHidden: document.querySelector("#focused").hidden,
         focusEmptyHidden: document.querySelector("#focusEmpty").hidden,
-        watchlist: rect("#watchlist"), watchPane: rect("#watchPane"), focusPane: rect("#focusPane"),
+        watchlist: rect("#watchlist"), watchPane: rect("#watchPane"), focusPane: rect("#focusPane"), listHead: rect(".list-head"),
         marketText: document.querySelector("#marketText").textContent.trim(),
         clock: document.querySelector("#clock").textContent.trim(),
         updated: document.querySelector("#updated").textContent.trim(),
@@ -66,15 +66,20 @@ test("loading state: skeleton fills final geometry with aria-busy, then first pa
     assert.equal(loading.focusEmptyBusy, "true");
     assert.equal(loading.rows, 0, "skeleton rows are not .row elements");
     assert.equal(loading.skRows.length, 4, "watch skeleton has 4 rows");
+    // Skeleton uses the same fluid track widths as the loaded list (no fixed 236/344/102 boxes).
+    assert.ok(Math.abs(loading.watchlist.x - loading.watchPane.x) <= 0.75 && Math.abs(loading.watchlist.w - loading.watchPane.w) <= 0.75, "fluid watchlist fills the pane width: " + JSON.stringify({ watchlist: loading.watchlist, watchPane: loading.watchPane }));
+    assert.ok(loading.listHead && Math.abs(loading.watchlist.y - (loading.listHead.y + loading.listHead.h)) <= 0.75, "watchlist starts below the list head");
     loading.skRows.forEach((row, index) => {
       assert.ok(Math.abs(row.h - 46) <= 0.6, "skeleton row height 46, got " + row.h);
-      assert.ok(Math.abs(row.y - (74 + 46 * index)) <= 0.75, "skeleton row " + index + " at final row y, got " + row.y);
-      assert.ok(Math.abs(row.w - 236) <= 0.75, "skeleton row width 236, got " + row.w);
+      assert.ok(Math.abs(row.y - (loading.watchlist.y + 46 * index)) <= 0.75, "skeleton row " + index + " at final row y, got " + row.y);
+      assert.ok(Math.abs(row.w - loading.watchlist.w) <= 0.75, "skeleton row spans the fluid list width, got " + row.w + " vs " + loading.watchlist.w);
     });
     assert.equal(loading.focusedHidden, true, "#focused stays hidden while loading");
     assert.equal(loading.focusEmptyHidden, true);
-    assert.ok(loading.fskChart && Math.abs(loading.fskChart.w - 344) <= 1 && Math.abs(loading.fskChart.h - 102) <= 1.5, "focus skeleton chart 344×102 (74 plot + 2 + 12 + 2 + 12), got " + JSON.stringify(loading.fskChart));
-    assert.deepEqual(loading.watchlist, { x: 12, y: 74, w: 236, h: 252 });
+    assert.ok(loading.fskChart && loading.fskChart.w > 0 && loading.fskChart.h > 0, "focus skeleton chart has measured size: " + JSON.stringify(loading.fskChart));
+    assert.ok(loading.fskChart.w >= loading.focusPane.w - 40 && loading.fskChart.w <= loading.focusPane.w, "focus skeleton chart tracks the fluid pane width: " + JSON.stringify({ chart: loading.fskChart, pane: loading.focusPane }));
+    assert.ok(loading.fskChart.x >= loading.focusPane.x && loading.fskChart.x + loading.fskChart.w <= loading.focusPane.x + loading.focusPane.w + 0.75, "focus skeleton chart stays inside the pane");
+    assert.ok(loading.watchlist.h > 0 && loading.watchlist.w > 0, "watchlist skeleton has fluid size");
     assert.equal(loading.marketText, "加载中");
     assert.equal(loading.clock, "--:--");
     assert.equal(loading.updated, "等待数据");
@@ -403,7 +408,7 @@ test("missing quote/chart states (F.5): '--' rows, hidden sparks, 图表加载�
 
     const bodyText = await page.evaluate(() => document.body.innerText);
     assert.doesNotMatch(bodyText, /NaN|undefined|Infinity/);
-    await assertNoPageOverflow(page, 638, 360, 2);
+    await assertNoPageOverflow(page);
     await assertClean(page);
     await assertLocalRequestsOnly(page, server);
   } finally {
@@ -462,7 +467,7 @@ test("data band layout: long numeric values (120.00 万手 / 9876.54 亿) fit wi
     const detail = await measure("#detailStats");
     assertFits("detailStats", detail);
     assert.equal(await page.evaluate(() => document.querySelector("#detailPrice").textContent.trim()), "1688.00");
-    await assertNoPageOverflow(page, 638, 360, 2);
+    await assertNoPageOverflow(page);
     await assertClean(page);
     await assertLocalRequestsOnly(page, server);
   } finally {

@@ -155,7 +155,7 @@ test("live polling: new quotes update rows/focus/detail in place without rebuild
     assert.equal(detailAfter.detailDelta, "▲+13.96");
     assert.equal(detailAfter.listPrice, "3630.00");
     assert.equal(detailAfter.live, before.live, "live poll while detail is open does not announce");
-    await assertNoPageOverflow(page, 638, 360, 2);
+    await assertNoPageOverflow(page);
     await assertClean(page);
     await assertLocalRequestsOnly(page, server);
   } finally {
@@ -359,7 +359,7 @@ test("first-load failure: skeleton becomes 暂时无法获取行情 + 正在重�
     assert.equal(recovered.market, "已收盘");
     assert.equal(recovered.connection, "online");
     assert.deepEqual(recovered.prices, ["3619.74", "1320.50", "2456.78"]);
-    await assertNoPageOverflow(page, 638, 360, 2);
+    await assertNoPageOverflow(page);
     await assertLocalRequestsOnly(page, server);
     await assertClean(page, { onlyNetworkLog: true });
   } finally {
@@ -431,7 +431,7 @@ test("prefers-reduced-motion: shimmer/pulse/overlays are instant while search ad
     await page.waitFor(() => { const text = document.querySelector("#liveAnnouncer").textContent || ""; return text.includes("已放下") || text.includes("贵州茅台"); }, { timeoutMs: 1500, label: "drop announcement" });
     const live = await liveText(page);
     assert.ok(live.includes("已放下") || live.includes("贵州茅台"), "drop announcement present: " + live);
-    await assertNoPageOverflow(page, 638, 360, 2);
+    await assertNoPageOverflow(page);
     await assertClean(page);
     await assertLocalRequestsOnly(page, server);
   } finally {

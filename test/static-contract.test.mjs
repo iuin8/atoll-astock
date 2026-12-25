@@ -55,14 +55,37 @@ test("dashboard.html exists and is a self-contained zh-CN v3 document", () => {
   assert.match(htmlWithoutComments, /<meta\b[^>]*\bcharset\s*=\s*["']?utf-8/i);
 });
 
-test("no height-based media queries, legacy compact heights or v2 three-card remnants", () => {
+test("no legacy height-based layout queries or v2 three-card remnants; only the explicit <=290px short-viewport chrome fallback is allowed", () => {
   assert.ok(css.length > 0, "no <style> block found");
   const preludes = [...css.matchAll(/@media\b([^{]+)\{/gi)].map((match) => match[1].trim());
+  const heightPreludes = [];
   for (const prelude of preludes) {
-    assert.doesNotMatch(prelude, /height/i, "height media query is forbidden: @media " + prelude);
+    const normalized = prelude.replace(/\s+/g, " ").trim();
+    if (/height/i.test(prelude)) heightPreludes.push(normalized);
     assert.doesNotMatch(prelude, /\b(?:168|180|200|228|240|260)px\b/, "legacy compact height breakpoint: @media " + prelude);
   }
-  assert.doesNotMatch(htmlWithoutComments, /@media[^{]*max-height/i);
+  for (const prelude of heightPreludes) {
+    assert.equal(prelude, "(max-height: 290px)", "only the explicit <=290px short-viewport fallback may use a height media query: @media " + prelude);
+  }
+  assert.ok(heightPreludes.length <= 1, "at most one short-viewport height query is allowed, got " + JSON.stringify(heightPreludes));
+  if (heightPreludes.length) {
+    const start = css.search(/@media\s*\(\s*max-height\s*:\s*290px\s*\)/i);
+    const open = css.indexOf("{", start);
+    let depth = 0;
+    let end = -1;
+    for (let i = open; i < css.length; i += 1) {
+      if (css[i] === "{") depth += 1;
+      else if (css[i] === "}") { depth -= 1; if (depth === 0) { end = i; break; } }
+    }
+    assert.ok(start >= 0 && open > start && end > open, "short-viewport media block is malformed");
+    const shortBlock = css.slice(open + 1, end);
+    // The short-viewport rule may only shed non-essential chrome / tighten spacing; it must never hide or re-layout the chart, stats or price chart.
+    for (const essential of ["#focusPlot", "#focusPlotSvg", "#focusChart", "#focusStats", ".focus-quote", ".detail-plot", "#detailPlotSvg", "#detailChart", "#detailStats"]) {
+      assert.ok(!shortBlock.includes(essential), "short-viewport fallback must not touch essential content " + essential);
+    }
+    assert.match(shortBlock, /\.focus-legend\s*\{[^}]*display\s*:\s*none/i, "short viewport hides the non-essential focus legend to give the chart room");
+    assert.match(shortBlock, /\.detail-legend\s*\{[^}]*display\s*:\s*none/i, "short detail viewport hides the non-essential legend to give the chart room");
+  }
   assert.doesNotMatch(css, /max-height\s*:\s*(?:168|180|200|228|240|260)px/i, "legacy max-height compromise remains");
   assert.doesNotMatch(css, /\.card(?:s)?\b/, "v2 card classes must not remain");
   assert.doesNotMatch(htmlWithoutComments, /\bclass\s*=\s*["'][^"']*\bcard(?:s)?\b/i, "v2 card markup must not remain");
@@ -87,11 +110,18 @@ test("min-height is never used to force page/panel/chart height (only min-height
   assert.deepEqual(bad, [], "forced min-height rules found: " + bad.join(" | "));
 });
 
-test("font-size floor is 10px everywhere; tabular numerals; no uppercase transforms or legacy tokens", () => {
+test("font-size floor is 10px everywhere except the documented compact-focus dt 9px exception; tabular numerals; no uppercase transforms or legacy tokens", () => {
   const offenders = [];
-  for (const match of css.matchAll(/font-size\s*:\s*([^;}]+)/gi)) {
-    for (const size of match[1].matchAll(/(\d+(?:\.\d+)?)px/g)) {
-      if (Number(size[1]) < 10) offenders.push(match[0].trim());
+  for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selector = rule[1].replace(/\s+/g, " ").trim();
+    for (const match of rule[2].matchAll(/font-size\s*:\s*([^;}]+)/gi)) {
+      for (const size of match[1].matchAll(/(\d+(?:\.\d+)?)px/g)) {
+        const px = Number(size[1]);
+        if (px >= 10) continue;
+        const compactStatLabel = /(?:^|,)\s*\.compact-focus \.focus-stats dt\s*(?:$|,)/.test(selector);
+        if (compactStatLabel && px >= 9) continue;
+        offenders.push(selector + " { " + match[0].trim() + " }");
+      }
     }
   }
   for (const match of css.matchAll(/--(?:fs|font)[\w-]*\s*:\s*([^;}]+)/gi)) {
@@ -99,7 +129,10 @@ test("font-size floor is 10px everywhere; tabular numerals; no uppercase transfo
       if (Number(size[1]) < 10) offenders.push(match[0].trim());
     }
   }
-  assert.deepEqual(offenders, [], "font sizes below 10px: " + offenders.join(" | "));
+  assert.deepEqual(offenders, [], "font sizes below 10px outside the compact-focus dt exception: " + offenders.join(" | "));
+  assert.match(css, /\.compact-focus \.focus-stats dt\s*\{[^}]*font-size\s*:\s*9px/i, "the compact-focus stat label uses the documented 9px exception");
+  const compactRules = [...css.matchAll(/\.compact-focus \.focus-stats[^}]*\}/g)].map((m) => m[0]).join("\n");
+  assert.doesNotMatch(compactRules, /font-size\s*:\s*[0-8](?:\.\d+)?px/i, "compact stat text never drops below 9px");
   assert.match(css, /font-variant-numeric\s*:[^;}]*tabular-nums/i, "tabular numerals are required");
   assert.doesNotMatch(css, /text-transform\s*:\s*uppercase/i, "never uppercase exchange codes");
   assert.doesNotMatch(css, /#ff656a|#a6b2c3/i, "legacy v2 up/flat tokens must be replaced");
@@ -289,3 +322,110 @@ test("no new npm runtime dependencies; package stays ESM with node:test on Node 
   assert.ok(!pkg.dependencies || Object.keys(pkg.dependencies).length === 0, "runtime dependencies are not allowed");
   assert.ok(!pkg.devDependencies || Object.keys(pkg.devDependencies).length === 0, "devDependencies are not allowed");
 });
+
+const HOST_ROOT = resolve(HERE, "../../../host/Atoll");
+const hostFile = (rel) => {
+  const path = resolve(HOST_ROOT, rel);
+  return existsSync(path) ? readFileSync(path, "utf8") : "";
+};
+
+test("v4 dashboard static contract: design tokens, fluid shell/workspace, no fixed 638/360/278/552/136/74 layout, no 420 cap, layout reporting + ResizeObserver", () => {
+  for (const [token, value] of [
+    ["--tab-chrome", "60px"], ["--page-min", "400px"], ["--workspace-min", "316px"], ["--row-h", "46px"],
+    ["--list-head-h", "26px"], ["--add-row-h", "38px"], ["--visible-rows-max", "12"],
+  ]) {
+    assert.match(css, new RegExp(escapeRegExp(token) + "\\s*:\\s*" + escapeRegExp(value) + "\\b"), "missing v4 token " + token + ": " + value);
+  }
+  const rule = (selector) => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const match = new RegExp(escaped + "\\s*\\{([^}]*)\\}", "s").exec(css);
+    return match ? match[1] : "";
+  };
+  const shellRule = rule(".shell");
+  assert.ok(shellRule.length > 0, ".shell rule missing");
+  assert.match(shellRule, /(?:height|min-height)\s*:\s*(?:100vh|100dvh|100%)/i, ".shell fills the viewport height");
+  assert.match(shellRule, /display\s*:\s*(?:flex|grid)/i);
+  assert.match(shellRule, /flex-direction\s*:\s*column/i, ".shell stacks topbar/workspace/footer vertically");
+  const workspaceRule = rule("#workspace");
+  assert.ok(workspaceRule.length > 0, "#workspace rule missing");
+  assert.match(workspaceRule, /display\s*:\s*grid/i, "#workspace uses a grid");
+  assert.match(workspaceRule, /grid-template-columns\s*:[^;]*clamp\(\s*200px\s*,\s*37%\s*,\s*280px\s*\)[^;]*minmax\(\s*0\s*,\s*1fr\s*\)/is, "#workspace columns use clamp(200px,37%,280px) minmax(0,1fr)");
+  assert.match(workspaceRule, /min-height\s*:\s*0/, "#workspace can shrink inside the flex column");
+  assert.doesNotMatch(workspaceRule, /(?:^|;)\s*(?:height|flex)\s*:\s*(?:0\s+0\s+)?(?:278|360|420)px/i, "#workspace is not fixed to a magic height");
+  const watchlistRule = rule("#watchlist");
+  assert.match(watchlistRule, /overflow-y\s*:\s*(?:auto|scroll)/i, "#watchlist scrolls internally");
+  assert.match(watchlistRule, /(?:^|;)\s*min-height\s*:\s*0/, "#watchlist is allowed to shrink");
+  assert.doesNotMatch(watchlistRule, /(?:^|;)\s*(?:flex\s*:\s*0\s+0|height\s*:)\s*(?:252|360|278)px/i, "#watchlist no longer has a fixed 252/360/278 height");
+
+  // No fixed v3 layout/chart pixel sizes anywhere in CSS layout declarations or markup attributes.
+  const forbiddenPx = /\b(?:638|360|278|552|136|74)px\b/;
+  const badDeclarations = [];
+  for (const match of css.matchAll(/(?:^|[;{\s])(width|height|min-width|min-height|max-height|flex|flex-basis|grid-template-columns|grid-template-rows)\s*:\s*([^;}]+)/gi)) {
+    if (forbiddenPx.test(match[2])) badDeclarations.push(match[0].trim());
+  }
+  for (const match of css.matchAll(/(?:^|})\s*([^{}]+?)\s*\{([^}]*)\}/g)) {
+    if (/(?:#shell|#workspace|#watchPane|#focusPane|#detail|#searchOverlay|#searchDialog|\.shell|\.stage)\b/.test(match[1]) && /\b(?:max-width|width)\s*:\s*[^;]*(?:638|360|278|552|136|74)px/.test(match[2])) badDeclarations.push(match[1].trim() + " { " + match[2].replace(/\s+/g, " ").trim() + " }");
+  }
+  assert.deepEqual(badDeclarations, [], "fixed v3 layout/chart sizes remain in CSS: " + badDeclarations.join(" | "));
+  const fixedAttrs = [];
+  for (const dim of ["638", "360", "278", "552", "136", "74", "344", "606", "236"]) {
+    if (new RegExp("\\b(?:width|height)\\s*=\\s*[\"']" + dim + "[\"']", "i").test(htmlWithoutComments)) fixedAttrs.push(dim);
+  }
+  assert.deepEqual(fixedAttrs, [], "fixed v3 svg/markup dimensions remain: " + fixedAttrs.join(", "));
+  assert.doesNotMatch(htmlWithoutComments, /viewBox\s*=\s*["']0 0 (?:344 74|552 136)["']/i, "no fixed chart viewBox remains");
+  assert.doesNotMatch(jsCode, /\b(?:W|H|VH|rectW|rectH|layerW|layerH)\s*:\s*(?:344|552|74|136|156)\b/, "no fixed chart render constants are passed to buildChartKit");
+  assert.doesNotMatch(jsCode, /\b(?:var|let|const)\s+(?:W|H|rectW|rectH|layerW|layerH)\s*=\s*(?:344|552|74|136|156)\b/, "no fixed chart module constants remain");
+  assert.doesNotMatch(jsCode, /\b420\b/, "dashboard must not carry the old 420 height cap constant");
+  assert.match(jsCode, /\/api\/layout\b/, "dashboard reports layout to POST /api/layout");
+  assert.match(jsCode, /fetch\(\s*["']\/api\/layout["']\s*,\s*\{[^}]*method\s*:\s*["']POST["']/s, "layout report uses POST /api/layout");
+  assert.match(jsCode, /desiredShapeHeight/, "layout report sends desiredShapeHeight");
+  assert.match(jsCode, /ResizeObserver/, "charts re-measure via ResizeObserver");
+  assert.match(jsCode, /requestAnimationFrame/, "ResizeObserver redraws are rAF-debounced");
+  assert.match(jsCode, /clientWidth|getBoundingClientRect/, "chart sizing reads measured container dimensions");
+});
+
+test("v4 host source contract: no extensionTabMaxPreferredHeight, shortest visibleFrame clamp, >420 validator compatibility path, contentOnly fills, screen-change recompute", (t) => {
+  if (!existsSync(HOST_ROOT)) {
+    t.skip("host/Atoll checkout is not part of the public extension repository; host source text contract skipped");
+    return;
+  }
+  const notchSize = hostFile("DynamicIsland/sizing/NotchTabSize.swift");
+  const validator = hostFile("DynamicIsland/managers/Extensions/ExtensionDescriptorValidator.swift");
+  const liveViews = hostFile("DynamicIsland/components/Extensions/ExtensionLiveActivityViews.swift");
+  const app = hostFile("DynamicIsland/DynamicIslandApp.swift");
+  const notchTests = hostFile("DynamicIslandTests/NotchSizingTests.swift");
+  assert.ok(notchSize.length > 500 && validator.length > 500 && liveViews.length > 500 && app.length > 500, "host source files missing under " + HOST_ROOT);
+
+  assert.doesNotMatch(notchSize, /extensionTabMaxPreferredHeight/, "the fixed extensionTabMaxPreferredHeight ceiling is removed");
+  assert.match(notchSize, /NSScreen\.screens\.map\(\\\.visibleFrame\.height\)\.min\(\)/, "height uses the shortest safe visibleFrame.height");
+  assert.match(notchSize, /let\s+availableHeight\s*=\s*screenHeight\s*-\s*notchShadowPaddingStandard\s*-\s*topInset/, "available height = screen - shadow - topInset");
+  assert.match(notchSize, /let\s+maxHeight\s*=\s*max\(\s*minHeight\s*,\s*availableHeight\s*\)/, "max height is screen-derived, not a content cap");
+  assert.match(notchSize, /return\s+min\(\s*max\(\s*preferred\s*,\s*minHeight\s*\)\s*,\s*maxHeight\s*\)/, "clamp preferred between base and screen-derived max");
+  assert.doesNotMatch(notchSize, /let\s+extensionTabMaxPreferredHeight|min\([^\n]*\b420\b/, "no 420 host ceiling remains");
+
+  assert.match(validator, /preferredHeight\.isFinite/, "validator requires a finite tab height");
+  assert.match(validator, /preferredHeight\s*>\s*420/, "validator special-cases heights above the kit's convenience limit");
+  assert.match(validator, /preferredHeight\s*:\s*420/, "validator normalizes a copy to 420 for kit validation");
+  assert.match(validator, /guard\s+validated\.isValid\s+else/, "validator still applies every kit structural rule to the normalized copy");
+  assert.doesNotMatch(validator, /descriptor\.tab\?\.preferredHeight\s*=\s*420|var\s+descriptor\s*=|let\s+descriptor\s*=\s*AtollNotchExperienceDescriptor\([^)]*preferredHeight\s*:\s*420/, "validator must not mutate or replace the descriptor with the clamped copy");
+  assert.match(validator, /validated\s*=\s*descriptor/, "tall descriptor copy path is only for validation; valid original is accepted");
+
+  assert.match(liveViews, /if\s+tabConfiguration\.contentLayout\s*==\s*\.contentOnly/, "contentOnly has its own layout path");
+  assert.match(liveViews, /fillsAvailableHeight\s*:\s*true/, "contentOnly fills available height");
+  assert.match(liveViews, /fillsAvailableHeight\s*:\s*false/, "standard layout keeps fixed fallback height");
+  assert.match(liveViews, /maxHeight\s*:\s*\.infinity/, "contentOnly web view stretches vertically");
+  const contentStack = liveViews.slice(liveViews.indexOf("private func contentStack"), liveViews.indexOf("private func webContentView"));
+  assert.match(contentStack, /if\s+fillsAvailableHeight\s*\{[\s\S]*?maxHeight\s*:\s*\.infinity/, "contentOnly branch stretches the web view instead of using preferredHeight");
+  const fixedFrameInElse = /\}\s*else\s*\{[\s\S]*?\.frame\(\s*height:\s*webDescriptor\.preferredHeight\s*\)/.test(contentStack);
+  assert.ok(fixedFrameInElse, "standard layout branch retains the descriptor's fixed height");
+
+  assert.match(app, /NSApplication\.didChangeScreenParametersNotification/, "host observes screen parameter changes");
+  assert.match(app, /currentView\s*==\s*\.extensionExperience[\s\S]{0,220}updateWindowSizeForTabSwitch\(\)/, "screen changes re-run window sizing for extension tabs");
+  assert.match(app, /enableMinimalisticUI[\s\S]{0,160}updateWindowSizeForTabSwitch\(\)/, "screen changes re-run window sizing for minimalistic home");
+
+  // Host unit tests are text-checked only here; running xcodebuild is outside this extension test scope.
+  assert.ok(notchTests.length > 500, "NotchSizingTests.swift missing");
+  assert.match(notchTests, /extensionTabClampedPreferredHeight\(\s*600\b/, "NotchSizingTests covers a 600pt request");
+  assert.match(notchTests, /extensionTabClampedPreferredHeight\(\s*900\b/, "NotchSizingTests covers a 900pt request");
+});
+

@@ -73,7 +73,7 @@ async function clearSearch(page) {
   await sleep(30);
 }
 
-test("search entry points & dialog contract: addBtn/addRowBtn/slash open the modal, geometry matches 638×360, Esc/close restore focus, Tab trap", { skip, timeout: 45000 }, async () => {
+test("search entry points & dialog contract: addBtn/addRowBtn/slash open a viewport-filling fluid modal, Esc/close restore focus, Tab trap", { skip, timeout: 45000 }, async () => {
   const app = await openApp();
   const { page, server } = app;
   try {
@@ -86,6 +86,7 @@ test("search entry points & dialog contract: addBtn/addRowBtn/slash open the mod
       const overlay = document.querySelector("#searchOverlay");
       const input = document.querySelector("#searchInput");
       return {
+        innerWidth, innerHeight,
         overlay: rect("#searchOverlay"), field: rect(".search-field"), input: rect("#searchInput"), results: rect("#searchResults"), empty: rect("#searchEmpty"), foot: rect(".search-foot"),
         shellInert: shell.inert === true || shell.hasAttribute("inert"), shellAriaHidden: shell.getAttribute("aria-hidden"),
         addExpanded: document.querySelector("#addBtn").getAttribute("aria-expanded"),
@@ -96,13 +97,18 @@ test("search entry points & dialog contract: addBtn/addRowBtn/slash open the mod
         bodyView: document.body.dataset.view,
       };
     });
-    assert.deepEqual(opened.overlay, { x: 0, y: 0, w: 638, h: 360 });
-    assert.deepEqual(opened.field, { x: 16, y: 40, w: 606, h: 38 });
-    assert.ok(Math.abs(opened.input.h - 38) <= 0.75, "#searchInput fills the 38px field, got " + opened.input.h);
-    assert.deepEqual(opened.results, { x: 16, y: 98, w: 606, h: 240 });
-    assert.deepEqual(opened.empty, { x: 16, y: 98, w: 606, h: 240 });
-    assert.equal(opened.foot.y, 340);
-    assert.equal(opened.foot.h, 14);
+    // Fluid search dialog: fills the current viewport, field/results/footer stack inside it.
+    assert.ok(Math.abs(opened.overlay.x) <= 0.75 && Math.abs(opened.overlay.y) <= 0.75 && Math.abs(opened.overlay.w - opened.innerWidth) <= 0.75 && Math.abs(opened.overlay.h - opened.innerHeight) <= 0.75, "search overlay fills viewport: " + JSON.stringify({ overlay: opened.overlay, innerWidth: opened.innerWidth, innerHeight: opened.innerHeight }));
+    assert.ok(opened.field.w > 0 && opened.field.h > 0 && opened.field.x >= opened.overlay.x && opened.field.x + opened.field.w <= opened.overlay.x + opened.overlay.w + 0.75 && opened.field.y >= opened.overlay.y - 0.75, "search field inside overlay");
+    assert.ok(opened.input.h > 0 && opened.input.h <= opened.field.h + 0.75 && opened.input.w > opened.input.h, "search input fills the field height/width");
+    for (const [name, box] of [["results", opened.results], ["empty", opened.empty]]) {
+      assert.ok(box.w > 0 && box.h > 0, name + " has size");
+      assert.ok(Math.abs(box.w - opened.field.w) <= 1.5 && Math.abs(box.x - opened.field.x) <= 0.75, name + " spans the search field width");
+      assert.ok(box.y >= opened.field.y + opened.field.h - 0.75, name + " overlaps the search field");
+      assert.ok(box.y + box.h <= opened.foot.y + 0.75, name + " overlaps the search footer");
+    }
+    assert.ok(opened.foot.h > 0 && opened.foot.y >= 0 && opened.foot.y + opened.foot.h <= opened.innerHeight + 0.5, "search footer stays inside viewport: " + JSON.stringify(opened.foot));
+    assert.ok(opened.foot.x >= opened.overlay.x && opened.foot.x + opened.foot.w <= opened.overlay.x + opened.overlay.w + 0.75, "search footer stays inside overlay width");
     assert.equal(opened.shellInert, true);
     assert.equal(opened.shellAriaHidden, "true");
     assert.equal(opened.addExpanded, "true");
@@ -172,7 +178,7 @@ test("search entry points & dialog contract: addBtn/addRowBtn/slash open the mod
     assert.equal(await page.evaluate(() => document.querySelector("#searchOverlay").hidden), true, "slash must not open search over detail");
     await page.press("Escape");
     await page.waitFor(() => document.querySelector("#detail").hidden, { label: "detail closed" });
-    await assertNoPageOverflow(page, 638, 360, 2);
+    await assertNoPageOverflow(page);
     await assertClean(page);
     await assertLocalRequestsOnly(page, server);
   } finally {
@@ -778,7 +784,7 @@ test("30 limit: blocked add buttons show a toast without opening search or sendi
   }
 });
 
-test("search results overflow & all-added state: 12 results scroll in a 240px viewport (5 full rows); all-added query highlights first and locates", { skip, timeout: 45000 }, async () => {
+test("search results overflow & all-added state: 12 results scroll inside the fluid results viewport; all-added query highlights first and locates", { skip, timeout: 45000 }, async () => {
   const app = await openApp();
   const { page, server } = app;
   try {
@@ -792,6 +798,7 @@ test("search results overflow & all-added state: 12 results scroll in a 240px vi
       const rows = Array.from(document.querySelectorAll("#searchResults .search-row"));
       const rects = rows.map((row, index) => { const r = row.getBoundingClientRect(); return { index, code: row.dataset.code, top: r.top, bottom: r.bottom, height: r.height, id: row.id, role: row.getAttribute("role"), selected: row.getAttribute("aria-selected"), name: row.querySelector(".sr-name").textContent.trim(), state: row.querySelector(".sr-state").textContent.trim() }; });
       return {
+        innerWidth, innerHeight,
         status: document.querySelector("#searchStatus").textContent.trim(),
         activeDescendant: document.querySelector("#searchInput").getAttribute("aria-activedescendant"),
         viewport: { x: rr.x, y: rr.y, w: rr.width, h: rr.height },
@@ -802,23 +809,25 @@ test("search results overflow & all-added state: 12 results scroll in a 240px vi
       };
     });
     assert.equal(many.status, "找到 12 个结果");
-    assert.deepEqual(many.viewport, { x: 16, y: 98, w: 606, h: 240 });
+    assert.ok(many.viewport.w > 0 && many.viewport.h > 0, "results viewport has size");
+    assert.ok(many.viewport.x >= 0 && many.viewport.x + many.viewport.w <= many.innerWidth + 0.75 && many.viewport.y >= 0 && many.viewport.y + many.viewport.h <= many.innerHeight + 0.75, "results viewport stays inside window");
     assert.equal(many.rects.length, 12, "server caps results at 12");
-    assert.equal(many.scrollHeight, 12 * 48);
-    assert.equal(many.clientHeight, 240);
+    assert.ok(many.rects.every((row) => row.height > 20 && row.height <= 60), "result rows have a usable, consistent height");
+    assert.ok(Math.abs(many.rects[0].height - many.rects[11].height) <= 1, "all result rows share one height");
+    assert.ok(many.scrollHeight >= 12 * many.rects[0].height - 1, "scrollHeight covers all 12 rows: " + many.scrollHeight);
+    assert.ok(many.clientHeight > 0 && many.clientHeight <= many.viewport.h + 0.75, "results clientHeight matches the fluid viewport");
     assert.equal(many.overflowY, "auto");
     assert.equal(many.styles, "none", "result list hides its scrollbar");
     many.rects.forEach((row, index) => {
-      assert.ok(Math.abs(row.height - 48) <= 0.6, "result row height 48, got " + row.height);
       assert.equal(row.role, "option");
       assert.equal(row.id, "search-opt-" + row.code);
     });
-    // Rows 1-5 are fully visible in the 240px viewport; row 6 starts at its lower edge.
-    for (let index = 0; index < 5; index += 1) {
-      assert.ok(many.rects[index].top >= 98 - 0.75 && many.rects[index].bottom <= 338 + 0.75, "row " + index + " fully visible");
-    }
-    assert.ok(Math.abs(many.rects[4].bottom - 338) <= 0.75, "5th row ends exactly at the viewport edge, got " + many.rects[4].bottom);
-    assert.ok(many.rects[5].top >= 338 - 0.75, "6th row starts below the fold, got " + many.rects[5].top);
+    // The fluid results viewport shows whole rows from the top and clips the next row only below the fold.
+    const fullyVisible = many.rects.filter((row) => row.top >= many.viewport.y - 0.75 && row.bottom <= many.viewport.y + many.viewport.h + 0.75).length;
+    assert.ok(fullyVisible >= 2, "at least two full result rows visible, got " + fullyVisible);
+    assert.ok(fullyVisible < 12, "12 rows should overflow this viewport so the list scrolls internally");
+    assert.ok(many.rects[0].top >= many.viewport.y - 0.75, "first row starts inside the viewport");
+    if (many.rects[fullyVisible]) assert.ok(many.rects[fullyVisible].top >= many.viewport.y + many.viewport.h - 0.75, "next row starts at/below the fold, got " + many.rects[fullyVisible].top);
     assert.equal(many.activeDescendant, "search-opt-sh603000");
     assert.deepEqual(many.rects[0].selected, "true");
     assert.ok(many.rects[0].state.includes("添加"));

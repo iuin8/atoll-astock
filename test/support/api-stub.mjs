@@ -121,6 +121,22 @@ globalThis.fetch = async (input) => {
   throw new Error("unexpected fetch in test: " + url);
 };
 
+function emitToSocket(target, type, event) {
+  const entries = [...(target.listeners.get(type) || [])];
+  for (const entry of entries) {
+    if (entry.once) {
+      const list = target.listeners.get(type) || [];
+      const index = list.indexOf(entry);
+      if (index >= 0) list.splice(index, 1);
+    }
+    try { entry.fn(event); } catch {}
+  }
+}
+
+// By default the stub behaves like the original "no Atoll running" socket:
+// it closes immediately so ensureTab fails without sending RPC. With
+// control.rpc === "ok" it acts as a controllable Atoll RPC server so the
+// dynamic layout contract can be verified without a real host.
 class FakeWebSocket {
   static OPEN = 1;
   static CLOSED = 3;
@@ -129,13 +145,14 @@ class FakeWebSocket {
     this.readyState = 0;
     this.listeners = new Map();
     queueMicrotask(() => {
-      this.readyState = 3;
-      for (const [type, entries] of this.listeners) {
-        if (type !== "error" && type !== "close") continue;
-        for (const entry of entries) {
-          try { entry.fn({ type }); } catch {}
-        }
+      if (control().rpc === "ok") {
+        this.readyState = FakeWebSocket.OPEN;
+        emitToSocket(this, "open", { type: "open" });
+        return;
       }
+      this.readyState = FakeWebSocket.CLOSED;
+      emitToSocket(this, "error", { type: "error" });
+      emitToSocket(this, "close", { type: "close" });
     });
   }
   addEventListener(type, fn, options) {
@@ -147,11 +164,42 @@ class FakeWebSocket {
     const list = this.listeners.get(type) || [];
     this.listeners.set(type, list.filter((entry) => entry.fn !== fn));
   }
-  send() {
-    throw new Error("WebSocket stub must never send RPC");
+  send(raw) {
+    if (this.readyState !== FakeWebSocket.OPEN) throw new Error("WebSocket stub is not open");
+    let message;
+    try { message = JSON.parse(String(raw)); } catch { return; }
+    const ctl = control();
+    log({ kind: "rpc", method: message.method, params: message.params, id: message.id });
+    const respond = (error = null, result = {}) => {
+      if (this.readyState !== FakeWebSocket.OPEN) return;
+      log({ kind: "rpcResult", method: message.method, id: message.id, ok: !error, error: error ? error.message : null });
+      const payload = error
+        ? { jsonrpc: "2.0", id: message.id, error }
+        : { jsonrpc: "2.0", id: message.id, result };
+      emitToSocket(this, "message", { data: JSON.stringify(payload) });
+    };
+    const method = message.method;
+    if (method === "atoll.requestAuthorization") {
+      queueMicrotask(() => respond(null, { authorized: true }));
+      return;
+    }
+    if (method === "atoll.presentNotchExperience") {
+      const delay = Number(ctl.presentDelayMs) || 0;
+      if (delay > 0) { setTimeout(() => respond(), delay); return; }
+      queueMicrotask(() => respond());
+      return;
+    }
+    if (method === "atoll.updateNotchExperience") {
+      const error = ctl.layoutFail ? { code: -32000, message: "stub layout failure" } : null;
+      const delay = Number(ctl.layoutDelayMs) || 0;
+      if (delay > 0) { setTimeout(() => respond(error), delay); return; }
+      queueMicrotask(() => respond(error));
+      return;
+    }
+    queueMicrotask(() => respond());
   }
   close() {
-    this.readyState = 3;
+    this.readyState = FakeWebSocket.CLOSED;
   }
 }
 globalThis.WebSocket = FakeWebSocket;

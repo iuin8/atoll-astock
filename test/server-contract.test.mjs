@@ -71,28 +71,74 @@ test("index.js delegates market/state/watchlist/search logic to lib/ instead of 
   assert.doesNotMatch(indexSource, /\bmergeMinuteData\b/, "v2 mergeMinuteData must not linger in the v3 server");
 });
 
-test("host web tab requests a coherent shape/page height pair and local-only web content", () => {
+test("v4 web tab: dynamic shape/page pair from the page-reported desired height (bootstrap 420, no 420 host cap) and local-only contentOnly", () => {
   const webBlock = indexSource.slice(indexSource.indexOf("function buildWebTab"), indexSource.indexOf("function sendJson"));
   assert.ok(webBlock.length > 100, "buildWebTab source not found");
-  const tabHeight = /tab\s*:\s*\{[\s\S]*?\bpreferredHeight\s*:\s*(\d+)/.exec(webBlock);
-  const webContent = /\bwebContent\s*:\s*\{([\s\S]*?)\n\s*\},?\s*\n\s*\},/.exec(webBlock);
-  assert.ok(tabHeight, "tab.preferredHeight not found");
-  assert.ok(webContent, "webContent descriptor not found");
-  const pageHeight = /\bpreferredHeight\s*:\s*(\d+)/.exec(webContent[1]);
-  assert.ok(pageHeight, "webContent.preferredHeight not found");
-  const shape = Number(tabHeight[1]);
-  const page = Number(pageHeight[1]);
-  assert.ok([[320, 260], [420, 360]].some(([s, p]) => s === shape && p === page), "unsupported shape/page height pair " + shape + "/" + page);
-  assert.ok(shape <= 420, "AtollExtensionKit rejects shape heights above 420");
-  assert.equal(shape - page, 60, "shape height is the page height plus the host chrome");
+  const expectedConstants = {
+    INITIAL_SHAPE_HEIGHT: 420,
+    MIN_SHAPE_HEIGHT: 160,
+    MAX_SHAPE_HEIGHT: 4000,
+    TAB_CHROME_HEIGHT: 60,
+    MIN_PAGE_HEIGHT: 120,
+    MAX_LAYOUT_BODY_BYTES: 1024,
+    LAYOUT_MIN_INTERVAL_MS: 120,
+    LAYOUT_RETRY_MS: 3000,
+  };
+  for (const [name, value] of Object.entries(expectedConstants)) {
+    const match = new RegExp("\\b" + name + "\\s*=\\s*([\\d_]+)").exec(indexSource);
+    assert.ok(match, name + " constant is required");
+    assert.equal(Number(match[1].replace(/_/g, "")), value, name + " value");
+  }
+  assert.match(webBlock, /const\s+shapeHeight\s*=\s*desiredShapeHeight\s*\?\?\s*INITIAL_SHAPE_HEIGHT\s*;/, "tab height comes from the reported desiredShapeHeight with bootstrap fallback");
+  assert.match(webBlock, /const\s+pageHeight\s*=\s*Math\.max\(\s*MIN_PAGE_HEIGHT\s*,\s*shapeHeight\s*-\s*TAB_CHROME_HEIGHT\s*\)\s*;/, "page fallback height tracks shape minus host chrome");
+  const tabBlock = webBlock.slice(webBlock.indexOf("tab: {"), webBlock.indexOf("webContent: {"));
+  const webContentBlock = webBlock.slice(webBlock.indexOf("webContent: {"));
+  assert.match(tabBlock, /\bpreferredHeight\s*:\s*shapeHeight\b/, "tab.preferredHeight uses the dynamic shapeHeight");
+  assert.match(webContentBlock, /\bpreferredHeight\s*:\s*pageHeight\b/, "webContent.preferredHeight uses the dynamic pageHeight");
+  assert.doesNotMatch(webBlock, /\bpreferredHeight\s*:\s*\d+/, "no hard-coded preferredHeight in buildWebTab");
+  assert.doesNotMatch(webBlock, /\b(?:shapeHeight|pageHeight)\s*=\s*(?:Math\.min|Math\.max)\([^)]*\b420\b/, "420 is not a cap on the height resolution");
   assert.doesNotMatch(indexSource, /\bpreferredHeight\s*:\s*(?:168|228|348)\b/, "legacy or outdated host height remains");
-  assert.match(webContent[1], /\ballowLocalhostRequests\s*:\s*true\b/);
-  assert.match(webContent[1], /\ballowRemoteRequests\s*:\s*false\b/);
+  assert.match(webBlock, /\ballowLocalhostRequests\s*:\s*true\b/);
+  assert.match(webBlock, /\ballowRemoteRequests\s*:\s*false\b/);
   assert.match(webBlock, /\bcontentLayout\s*:\s*["']contentOnly["']/);
 });
 
-test("route wiring: /data, /api/watchlist GET+PUT, /api/search, /viewport, /favicon.ico and local-only bind", () => {
-  for (const route of ["/data", "/api/watchlist", "/api/search", "/viewport", "/favicon.ico", "/index.html"]) {
+test("v4 /api/layout and dynamic atoll.updateNotchExperience wiring: immediate 200, validated rounded height, throttled single-flight latest-wins, retry on failure", () => {
+  assert.match(indexSource, /req\.method\s*===\s*["']POST["']\s*&&\s*url\.pathname\s*===\s*["']\/api\/layout["']/, "POST /api/layout route is wired");
+  assert.match(indexSource, /const\s+shape\s*=\s*Math\.round\(\s*value\s*\)\s*;/, "accepted height is rounded to an integer");
+  assert.match(indexSource, /sendJson\(\s*res\s*,\s*200\s*,\s*\{\s*ok\s*:\s*true\s*,\s*desiredShapeHeight\s*:\s*shape\s*\}\s*,\s*req\s*\)/, "layout ack returns { ok:true, desiredShapeHeight: <rounded shape> }");
+  const handler = indexSource.slice(indexSource.indexOf("function handleLayout"), indexSource.indexOf("function startDashboard"));
+  assert.ok(handler.length > 100, "handleLayout source not found");
+  const at = (pattern) => { const found = handler.search(pattern); assert.ok(found >= 0, "missing layout guard " + pattern); return found; };
+  const ctAt = at(/application\/json/);
+  const bodyAt = at(/readBody\(\s*req\s*,\s*MAX_LAYOUT_BODY_BYTES\s*\)/);
+  const parseAt = at(/JSON\.parse\(\s*raw\s*\)/);
+  const finiteAt = at(/Number\.isFinite\(\s*value\s*\)/);
+  const boundsAt = at(/MIN_SHAPE_HEIGHT|MAX_SHAPE_HEIGHT/);
+  const roundAt = at(/Math\.round\(\s*value\s*\)/);
+  const desiredAt = at(/desiredShapeHeight\s*=\s*shape/);
+  const scheduleAt = at(/scheduleLayoutUpdate\(\s*\)/);
+  const ackAt = at(/sendJson\(\s*res\s*,\s*200\s*,\s*\{\s*ok\s*:\s*true\s*,\s*desiredShapeHeight\s*:\s*shape\s*\}/);
+  assert.ok(ctAt < bodyAt && bodyAt < parseAt && parseAt < finiteAt && finiteAt < roundAt && roundAt < desiredAt && desiredAt < scheduleAt && scheduleAt <= ackAt, "layout handler validates Content-Type -> body(1024) -> JSON -> finite bounds -> round -> store -> schedule -> 200 ack");
+  for (const code of [415, 413, 400, 200]) assert.match(handler, new RegExp("sendJson\\(\\s*res\\s*,\\s*" + code + "\\b"), "layout handler must return HTTP " + code);
+  assert.doesNotMatch(handler, /await\s+client\.request|await\s+scheduleLayoutUpdate|updateNotchExperience/.test(handler) ? /await\s+client\.request|await\s+scheduleLayoutUpdate/ : /$^/, "POST /api/layout never awaits RPC or layout scheduling");
+  assert.doesNotMatch(handler, /420/, "/api/layout does not use a 420 cap");
+  const scheduleBody = indexSource.slice(indexSource.indexOf("function scheduleLayoutUpdate"), indexSource.indexOf("async function ensureTab"));
+  assert.match(indexSource, /function\s+canUpdateLayout\s*\(\s*\)\s*\{[^}]*return\s+webMode\s*&&\s*tabPresented\s*&&\s*client\.isOpen\s*&&\s*!stopped/s, "updates require webMode + presented tab + open client");
+  assert.match(scheduleBody, /if\s*\(\s*desiredShapeHeight\s*===\s*appliedShapeHeight\s*\)/, "same desired/applied height is deduplicated");
+  assert.match(scheduleBody, /if\s*\(\s*layoutInFlight\s*\)\s*\{[^}]*layoutPending\s*=\s*true/s, "a new value during an in-flight update is merged into pending");
+  assert.match(scheduleBody, /LAYOUT_MIN_INTERVAL_MS\s*-\s*\(\s*now\s*-\s*lastLayoutSentAt\s*\)/, "layout RPCs are throttled by LAYOUT_MIN_INTERVAL_MS");
+  assert.match(scheduleBody, /client\.request\(\s*["']atoll\.updateNotchExperience["']\s*,\s*\{\s*descriptor\s*\}\s*\)/, "dynamic update calls atoll.updateNotchExperience with the live descriptor");
+  assert.match(scheduleBody, /layoutFailedShape\s*=\s*shape/, "failure records the failed shape");
+  assert.match(scheduleBody, /armLayoutRetry\(\s*\)/, "failure retries after LAYOUT_RETRY_MS");
+  assert.match(indexSource, /layoutRetryTimer\s*=\s*setTimeout\([\s\S]*?LAYOUT_RETRY_MS[\s\S]*?scheduleLayoutUpdate\(\s*\)/, "retry timer reschedules the latest desired height");
+  const ensureBody = indexSource.slice(indexSource.indexOf("async function ensureTab"), indexSource.indexOf("function log("));
+  assert.match(ensureBody, /tabPresented\s*=\s*true[\s\S]*?scheduleLayoutUpdate\(\s*\)/, "layout update scheduling starts after the first present");
+  assert.match(indexSource, /appliedShapeHeight\s*=\s*shape/, "applied height advances only after a successful RPC");
+});
+
+test("route wiring: /data, /api/watchlist GET+PUT, /api/search, /api/layout, /viewport, /favicon.ico and local-only bind", () => {
+  for (const route of ["/data", "/api/watchlist", "/api/search", "/api/layout", "/viewport", "/favicon.ico", "/index.html"]) {
     assert.ok(indexSource.includes('"' + route + '"'), "missing route " + route);
   }
   assert.match(indexSource, /JSON\.stringify\(\s*dataSnapshot\(\s*state\s*\)\s*\)/, "/data must serialize dataSnapshot(state)");

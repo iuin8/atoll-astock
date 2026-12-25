@@ -29,6 +29,17 @@ const MINUTE_TIMEOUT_MS = 5_000;
 const SEARCH_TIMEOUT_MS = 3_500;
 const MAX_BODY_BYTES = 32_768;
 const MAX_SEARCH_QUERY = 32;
+// Adaptive container (v4): the page reports its desired NotchShape height via
+// POST /api/layout. This bootstrap value is used only for the first descriptor
+// until that first report arrives; it is NOT an upper bound or host clamp.
+const INITIAL_SHAPE_HEIGHT = 420;
+const MIN_SHAPE_HEIGHT = 160;
+const MAX_SHAPE_HEIGHT = 4000;
+const TAB_CHROME_HEIGHT = 60;
+const MIN_PAGE_HEIGHT = 120;
+const MAX_LAYOUT_BODY_BYTES = 1024;
+const LAYOUT_MIN_INTERVAL_MS = 120;
+const LAYOUT_RETRY_MS = 3_000;
 
 const COLORS = {
   up:   { red: 1.0,  green: 0.27, blue: 0.23, alpha: 1 },
@@ -158,6 +169,14 @@ let busy = false;
 // late can never overwrite the newer list's quotes/timestamps/offline state.
 let watchlistGeneration = 0;
 let refreshAttempt = 0;
+let desiredShapeHeight = null;
+let appliedShapeHeight = null;
+let layoutInFlight = false;
+let layoutPending = false;
+let layoutTimer = null;
+let layoutRetryTimer = null;
+let lastLayoutSentAt = 0;
+let layoutFailedShape = null;
 const chartInFlight = new Map();
 const chartAttemptAt = new Map();
 const chartQueue = [];
@@ -266,6 +285,12 @@ function buildFallbackTab(quotes) {
 
 function buildWebTab() {
   if (!webMode || !dashboardHtml || !dashboardPort) return null;
+  // Requested NotchShape height (includes the host's 48pt tab bar + 12pt bottom
+  // = 60pt chrome). INITIAL_SHAPE_HEIGHT is only the bootstrap fallback until
+  // the page's first POST /api/layout; it is not an upper bound. The host owns
+  // the final screen clamp and stretches the web view in contentOnly mode.
+  const shapeHeight = desiredShapeHeight ?? INITIAL_SHAPE_HEIGHT;
+  const pageHeight = Math.max(MIN_PAGE_HEIGHT, shapeHeight - TAB_CHROME_HEIGHT);
   const snapshot = dataSnapshot(state);
   const target = "http://127.0.0.1:" + dashboardPort + "/";
   const html = '<!doctype html><html><head><meta charset="utf-8">'
@@ -281,21 +306,15 @@ function buildWebTab() {
     tab: {
       title: "A股",
       iconSymbolName: "chart.line.uptrend.xyaxis",
-      // Requested NotchShape height, not page height. Atoll clamps extension
-      // tabs to [base, min(420, screen - 18pt shadow - top inset)] and adds
-      // its own shadow/screen adjustment: 420 + 18 + 4 (physical notch) ->
-      // ~442pt open window; Dynamic Island adds 6pt -> 444pt. Inside the
-      // shape: 48pt tab bar + 360pt page + 12pt bottom padding = 420pt.
-      // (AtollExtensionKit's tab validator caps preferredHeight at 420.)
-      preferredHeight: 420,
+      preferredHeight: shapeHeight,
       contentLayout: "contentOnly",
       sections: [],
       allowWebInteraction: true,
       webContent: {
         html,
-        // 420pt shape - 48pt tab bar - 12pt bottom padding = 360pt page.
-        // This is real content height; the shell/window adapts to the shape.
-        preferredHeight: 360,
+        // Only a required fallback in contentOnly mode: the host stretches the
+        // page to the actually allocated height (shape - 60pt chrome).
+        preferredHeight: pageHeight,
         isTransparent: true,
         allowLocalhostRequests: true,
         allowRemoteRequests: false,
@@ -446,6 +465,7 @@ async function handleDashboardRequest(req, res, seen) {
   const host = String(req.headers.host || "").toLowerCase();
   const allowedHosts = ["127.0.0.1:" + dashboardPort, "localhost:" + dashboardPort];
   if (!allowedHosts.includes(host)) {
+    req.resume();
     return sendJson(res, 403, { error: "请求来源不被允许" }, req);
   }
   const send = (status, type, body) => {
@@ -457,6 +477,8 @@ async function handleDashboardRequest(req, res, seen) {
   };
   const url = new URL(req.url, "http://127.0.0.1");
 
+  if (req.method === "POST" && url.pathname === "/api/layout") return handleLayout(req, res);
+  if (url.pathname === "/api/layout") return send(405, "text/plain; charset=utf-8", "method not allowed");
   if (req.method === "PUT" && url.pathname === "/api/watchlist") return handlePutWatchlist(req, res);
   if (req.method === "GET" && url.pathname === "/api/search") return handleSearch(req, url, res);
   if (req.method === "GET" && url.pathname === "/api/watchlist") {
@@ -487,6 +509,41 @@ async function handleDashboardRequest(req, res, seen) {
     return res.end();
   }
   return send(404, "text/plain; charset=utf-8", "not found");
+}
+
+// POST /api/layout: the page reports the NotchShape height it wants (already
+// including the 60pt host chrome). Host guard (127.0.0.1/localhost + port) runs
+// in handleDashboardRequest; Origin is not required. Respond immediately and
+// let the throttled RPC below adjust the window asynchronously.
+async function handleLayout(req, res) {
+  const contentType = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
+  if (contentType !== "application/json") {
+    req.resume();
+    return sendJson(res, 415, { error: "Content-Type 必须为 application/json" }, req);
+  }
+  let raw;
+  try {
+    raw = await readBody(req, MAX_LAYOUT_BODY_BYTES);
+  } catch (error) {
+    if (error?.code === "BODY_TOO_LARGE") {
+      return sendJson(res, 413, { error: "请求体过大（上限 " + MAX_LAYOUT_BODY_BYTES + " 字节）" }, req);
+    }
+    throw error;
+  }
+  let payload;
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    return sendJson(res, 400, { error: "请求体不是合法的 JSON" }, req);
+  }
+  const value = payload && typeof payload === "object" && !Array.isArray(payload) ? payload.desiredShapeHeight : undefined;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < MIN_SHAPE_HEIGHT || value > MAX_SHAPE_HEIGHT) {
+    return sendJson(res, 400, { error: "desiredShapeHeight 必须为 160 到 4000 之间的有限数" }, req);
+  }
+  const shape = Math.round(value);
+  desiredShapeHeight = shape;
+  scheduleLayoutUpdate();
+  return sendJson(res, 200, { ok: true, desiredShapeHeight: shape }, req);
 }
 
 function startDashboard() {
@@ -601,6 +658,83 @@ function startChartRefresh(code) {
   return job;
 }
 
+// v4 adaptive layout: serialise desiredShapeHeight reports into throttled,
+// single-flight atoll.updateNotchExperience calls. The latest desired value
+// always wins; HTTP handling never awaits these RPCs.
+function clearLayoutTimer() {
+  if (layoutTimer) {
+    clearTimeout(layoutTimer);
+    layoutTimer = null;
+  }
+}
+
+function clearLayoutRetryTimer() {
+  if (layoutRetryTimer) {
+    clearTimeout(layoutRetryTimer);
+    layoutRetryTimer = null;
+  }
+}
+
+function canUpdateLayout() {
+  return webMode && tabPresented && client.isOpen && !stopped;
+}
+
+function armLayoutRetry() {
+  if (layoutRetryTimer) return;
+  layoutRetryTimer = setTimeout(() => {
+    layoutRetryTimer = null;
+    scheduleLayoutUpdate();
+  }, LAYOUT_RETRY_MS);
+}
+
+function scheduleLayoutUpdate() {
+  clearLayoutRetryTimer();
+  if (desiredShapeHeight === null || !canUpdateLayout()) return;
+  if (layoutInFlight) {
+    // Coalesce: the in-flight call finishes first, then the latest desired
+    // height is sent; intermediate values are dropped.
+    layoutPending = true;
+    return;
+  }
+  if (desiredShapeHeight === appliedShapeHeight) {
+    layoutPending = false;
+    return;
+  }
+  const now = Date.now();
+  const wait = LAYOUT_MIN_INTERVAL_MS - (now - lastLayoutSentAt);
+  if (wait > 0) {
+    if (!layoutTimer) {
+      layoutTimer = setTimeout(() => {
+        layoutTimer = null;
+        scheduleLayoutUpdate();
+      }, wait);
+    }
+    return;
+  }
+  clearLayoutTimer();
+  const shape = desiredShapeHeight;
+  const descriptor = buildWebTab();
+  if (!descriptor) return;
+  layoutInFlight = true;
+  layoutPending = false;
+  lastLayoutSentAt = now;
+  client.request("atoll.updateNotchExperience", { descriptor }).then(() => {
+    layoutInFlight = false;
+    if (stopped) return;
+    appliedShapeHeight = shape;
+    layoutFailedShape = null;
+    layoutPending = false;
+    if (desiredShapeHeight !== null && desiredShapeHeight !== appliedShapeHeight) scheduleLayoutUpdate();
+  }).catch((error) => {
+    layoutInFlight = false;
+    if (stopped) return;
+    layoutFailedShape = shape;
+    layoutPending = false;
+    logError("A股 tab 尺寸更新失败（" + shape + "）: " + (error?.message ?? String(error)));
+    if (desiredShapeHeight !== null && desiredShapeHeight !== appliedShapeHeight) armLayoutRetry();
+  });
+}
+
 async function ensureTab() {
   const hasData = state.online || state.lastSuccessAt > 0 || state.watchlist.length === 0;
   if (!hasData) return;
@@ -608,6 +742,10 @@ async function ensureTab() {
   if (!client.isOpen) {
     authorized = false;
     tabPresented = false;
+    appliedShapeHeight = null;
+    layoutPending = false;
+    clearLayoutTimer();
+    clearLayoutRetryTimer();
   }
   if (tabPresented && client.isOpen) return;
 
@@ -627,11 +765,21 @@ async function ensureTab() {
   try {
     await client.request("atoll.presentNotchExperience", { descriptor });
     tabPresented = true;
+    if (webTab) {
+      appliedShapeHeight = webTab.tab.preferredHeight;
+      layoutPending = false;
+      layoutFailedShape = null;
+      scheduleLayoutUpdate();
+    }
     log(webTab ? "A股 K线面板已注册" : "A股 纯文字 tab 已注册");
   } catch (error) {
     const message = error?.message ?? String(error);
     if (webTab && /unsupported|web|content/i.test(message)) {
       webMode = false;
+      appliedShapeHeight = null;
+      layoutPending = false;
+      clearLayoutTimer();
+      clearLayoutRetryTimer();
       logError("K线 WebView 不可用，改用纯文字 tab: " + message);
       await client.request("atoll.presentNotchExperience", {
         descriptor: buildFallbackTab(dataSnapshot(state).quotes),
@@ -694,6 +842,8 @@ async function loop() {
 async function shutdown(signal) {
   if (stopped) return;
   stopped = true;
+  clearLayoutTimer();
+  clearLayoutRetryTimer();
   log("收到 " + signal + "，移除 A股 tab");
   try {
     await client.request("atoll.dismissNotchExperience", {

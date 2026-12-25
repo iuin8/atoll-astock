@@ -2,6 +2,27 @@
 
 All notable changes to `atoll-astock` are documented here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [4.0.0] - 2026-12-25
+
+### Changed — Adaptive container
+- **Breaking:** removes the fixed 638×360 page and the 420pt extension ceiling. The host now clamps an extension tab only to the shortest screen's safe height (`visibleFrame.height − 18 shadow − topInset`); `extensionTabMaxPreferredHeight` is deleted. `contentOnly` WKWebView content fills the height the host actually allocates instead of being fixed to `webContent.preferredHeight`; screen/Dock changes recompute the window.
+- **Host validation:** `ExtensionDescriptorValidator` accepts tab `preferredHeight > 420` by validating a copy normalized to 420 through `AtollExtensionKit` (title, sections, webContent, icon, footnote, appearance, durationHint rules all remain enforced), then keeps the original descriptor. Upstream kit pin is unchanged; this host policy override is explicitly documented.
+- **Content-driven height:** the page computes `desiredShapeHeight = 460 + max(0, 26 + clamp(n+1,5,12)×46 + 38 − 316)` from the watchlist count and POSTs it to new `POST /api/layout`; the backend throttles (120ms, single-flight, latest-wins pending) `atoll.updateNotchExperience` calls and retries the latest value after 3s on failure. `INITIAL_SHAPE_HEIGHT = 420` is only first-frame bootstrap, not a cap.
+- **Fluid UI:** root fills the real viewport (`100dvh`), topbar/footer auto, workspace grid `clamp(200px,37%,280px) minmax(0,1fr)` with `min-height:0`, internal list scroll, right focus chart flexes; detail dialog, search overlay and crosshair reflow at any viewport. Charts measure containers at render/ResizeObserver+rAF (no fixed 344×74/552×136 viewBox), volume bin count and candle width scale with width.
+- **Responsive details:** narrow right panes (<364px) switch stats/skeleton to a 4-column × 2-row vertical-label grid (still 48px tall; label 9px explicit exception, value 10px); viewports ≤290px hide non-essential legends and tighten chrome so the chart stays visible; widths <600px use a two-row detail header and compact price; detail time axis ticks anchor to their own container (`position: relative`) with regression coverage.
+- **Real-device v4:** 8 watchlist rows → shape 622 → CGWindow 690×644 (previously 442 max); deleting one row → 690×598; searching and adding it back → 690×644; LaunchAgent restart restores 644; live detail fills 638×562 page. Full record in `docs/LIVE-VALIDATION-v4.md`.
+- **Tests:** **147 / 147 pass, 0 fail, 0 skip** in the local workspace (host checkout present; public clones skip the 1 host-source-contract case). `runtime-v4.test.mjs` adds 9 tests: multi-viewport matrix (incl. compact 520–600×300 and 520/638×280), low-height internal scroll, content-driven reports 460..760 + delete/undo, fluid detail + axis containment + short viewport price-axis containment, low/wide search, cross-viewport keyboard+mouse reorder, report failure 3s retry and next-count-change recovery (the stale-retry-timer cleanup is a source fix verified independently by the reviewer, not a dedicated repository assertion); `/api/layout` + dynamic `updateNotchExperience` stub coverage (single-flight/pending coalescing/3s failure retry/pre-present/duplicate suppression). 120ms spacing is a source-contract assertion, not a timing test; socket reconnect reset is code-inspected only. Host source invariants and static fluid contracts are included (host test skips on public clones without `host/Atoll`).
+- **Docs/previews:** new `docs/DESIGN-v4.md`, `docs/LIVE-VALIDATION-v4.md`, `docs/REVIEW-v4.md`, `docs/live-v4-*.png`; `preview*.png` regenerated at v4 638×562 (8 rows).
+
+### Fixed
+- Detail time ticks no longer jump to the top of the chart / collide with the price axis after the grid refactor.
+- Drag ghost/placeholder widths and auto-scroll hot zones follow the fluid list width/height instead of fixed 228/216/252px constants.
+- Removed old fixed v3 dimensions from SVG markup and chart render constants.
+
+### Known boundaries
+- Requires Atoll host v4 changes on PR #1009 (not stock Atoll / v3 build). Upstream AtollExtensionKit still carries the ≤420 convenience validator; host policy bypass is disclosed above.
+- Width remains host-notch-preference controlled; extension height is driven by row count up to 12 visible rows. Compact widths use a 4×2 vertical-label stats grid (label 9px explicit exception, value 10px) that keeps the band 48px; viewports ≤290px hide non-essential legends. 300/320 and 280 are stress floors (300-high plot ≈14px, recommended page ≥400; real host minimum page is 400). Swift NotchSizingTests compile but were not executed in this run; Dynamic Island branch not physically verified.
+
 ## [3.0.0] - 2026-12-23
 
 ### Changed — Tonghuashun-inspired watchlist terminal

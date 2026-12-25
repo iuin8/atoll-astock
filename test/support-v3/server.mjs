@@ -58,6 +58,11 @@ export async function startFixtureServer({ fixture, delayMs = 0, dashboardPath =
     putDelayMs: 0,
     puts: [],
     putRequests: 0,
+    layoutMode: "ok", // ok | error | network
+    layoutStatus: 500,
+    layoutDelayMs: 0,
+    layoutRequests: [],
+    layoutInvalid: [],
     buildSnapshot: null, // optional (items, previous) => snapshot
     timers: new Set(),
   };
@@ -116,6 +121,61 @@ export async function startFixtureServer({ fixture, delayMs = 0, dashboardPath =
         let payload = ctx.snapshot;
         if (typeof payload === "function") payload = await payload();
         return sendJson(200, payload);
+      }
+
+      if (url.pathname === "/api/layout" && req.method === "POST") {
+        const contentType = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
+        if (contentType !== "application/json") {
+          req.resume();
+          ctx.layoutInvalid.push({ reason: "content-type", contentType, at: Date.now() });
+          return sendJson(415, { error: "Content-Type 必须为 application/json" });
+        }
+        const raw = await new Promise((resolveBody, rejectBody) => {
+          const chunks = [];
+          let size = 0;
+          let done = false;
+          req.on("data", (chunk) => {
+            if (done) return;
+            size += chunk.length;
+            if (size > 1024) { done = true; rejectBody(Object.assign(new Error("too large"), { code: "BODY_TOO_LARGE" })); return; }
+            chunks.push(chunk);
+          });
+          req.on("end", () => { if (!done) { done = true; resolveBody(Buffer.concat(chunks).toString("utf8")); } });
+          req.on("error", (error) => { if (!done) { done = true; rejectBody(error); } });
+        }).catch((error) => {
+          if (error?.code === "BODY_TOO_LARGE") return null;
+          throw error;
+        });
+        if (raw === null) {
+          ctx.layoutInvalid.push({ reason: "body-size", at: Date.now() });
+          return sendJson(413, { error: "请求体过大（上限 1024 字节）" });
+        }
+        let payload;
+        try { payload = JSON.parse(raw); } catch {
+          ctx.layoutInvalid.push({ reason: "json", raw, at: Date.now() });
+          return sendJson(400, { error: "请求体不是合法的 JSON" });
+        }
+        const value = payload && typeof payload === "object" && !Array.isArray(payload) ? payload.desiredShapeHeight : undefined;
+        if (typeof value !== "number" || !Number.isFinite(value) || value < 160 || value > 4000) {
+          ctx.layoutInvalid.push({ reason: "bounds", value, payload, at: Date.now() });
+          return sendJson(400, { error: "desiredShapeHeight 必须为 160 到 4000 之间的有限数" });
+        }
+        const shape = Math.round(value);
+        ctx.layoutRequests.push({
+          at: Date.now(),
+          desiredShapeHeight: value,
+          shape,
+          viewportWidth: payload.viewportWidth ?? null,
+          viewportHeight: payload.viewportHeight ?? null,
+          rows: payload.rows ?? null,
+          payload,
+          headers: req.headers,
+          rawLength: Buffer.byteLength(raw, "utf8"),
+        });
+        await wait(ctx.layoutDelayMs);
+        if (ctx.layoutMode === "network") { res.destroy(); return; }
+        if (ctx.layoutMode === "error") return sendJson(ctx.layoutStatus, { error: "layout unavailable" });
+        return sendJson(200, { ok: true, desiredShapeHeight: shape });
       }
 
       if (url.pathname === "/api/watchlist" && req.method === "GET") {

@@ -2,19 +2,19 @@
 
 This is a working release plan, not a promise of dates.
 
-## v3.0.x — 638×360 watchlist terminal (current)
+## v4.0.x — Adaptive container (current)
 
-- Two-pane watchlist ledger + focused quote workspace; search-add, drag/keyboard reorder, delete with undo, persisted order.
-- Collect feedback on everyday watchlist use, drag ergonomics, search relevance and readability.
-- Fix review findings and host regressions found in real use.
+- Content-driven notch height, host screen-safe clamp, filling contentOnly web view, fluid multi-viewport layout and dynamic chart measurement.
+- Collect feedback on window growth with larger watchlists, compact widths and taller detail charts; fix regressions found in everyday use.
 
-## v3.1 — Faster scanning
+## v4.1 — Faster scanning
 
 - Column-header sort for 涨跌幅 (manual → desc → asc → manual) with explicit mutual exclusion with manual drag order.
 - Optional focused/visible chart subset or incremental `/data` to reduce 30-symbol bandwidth below the current ~65 KiB gzip response.
 - Color-preview mode setting (red-up / green-up / colorblind) if requested.
+- Semantic host sizing policy (fill/range) once AtollExtensionKit exposes one, removing the normalized-validation compatibility layer.
 
-## v3.2 — Distribution and onboarding
+## v4.2 — Distribution and onboarding
 
 - One-command installer for the Node process and LaunchAgent.
 - Troubleshooting guide for Atoll extension settings and localhost permissions.
