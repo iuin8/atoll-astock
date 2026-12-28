@@ -2,6 +2,17 @@
 
 All notable changes to `atoll-astock` are documented here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [4.0.1] - 2026-12-28
+
+### Changed — host fork + kit fork, no compatibility bypass
+- **Removed the v4 host workaround.** No more height-normalized descriptor copy. `ExtensionDescriptorValidator` calls `AtollExtensionKit`'s `isValid` directly; height validity comes from the kit itself.
+- **Forked kit:** `iuin8/AtollExtensionKit` main `c5958c2` removes the hardcoded 160–420 tab height range (any positive finite `preferredHeight` is valid) and the 40–420 / 640 clamps in `AtollWidgetWebContentDescriptor.init`. Kit tests: 9/9 pass, including new `NotchAdaptiveHeightTests`.
+- **User-controlled max height:** Atoll fork Settings → Extensions → `Limit extension tab height` (default off), with `Maximum tab height` slider 360–1200pt step 20 (default 760pt) when on. Effective cap = `min(screen safe area, user limit)`, never below the base height; both toggle and slider resize the currently open extension tab live. Host defaults keys `extensionTabHeightLimitEnabled` / `extensionTabHeightLimit`.
+- **Our fork installed locally, official archived:** `/Applications/Atoll.app` is now the signed fork (Apple Development, Team `WF6KJR6KXT`), built from `/tmp/Atoll-Prod-V5` with kit pin `c5958c2`; official Developer ID app and old `Atoll-Fix.app` are in `~/.Trash/atoll-official-backup-20261228-130837/`. Fork TCC permissions reset; optional Downloads/Bluetooth/Apple Music prompts were denied; Accessibility must be re-granted for features that need it, not for the A-share tab.
+- **Real-device v5:** 6 rows, limit off → 690×552; limit on at default 760 → 552; slider 460 → 690×482; live slider 600 → 552, 400 → 422, 760 → 552; toggle off → 552. Settings screenshots: `docs/live-v5-settings-off.png`, `docs/live-v5-settings-on.png`, `docs/live-v5-limited-460.png`. Record: `docs/LIVE-VALIDATION-v5.md`.
+- **Fork PR note:** host/Atoll PR branch `fix/extension-web-content-rounded-corners` now resolves `AtollExtensionKit` from `iuin8/AtollExtensionKit`; upstream PR #1009 therefore depends on the fork unless the dependency is retargeted.
+- **Extension tests:** host-source contract updated for v5 (fork pin, direct `isValid`, no normalized copy, user limit). No extension runtime code changed in 4.0.1.
+
 ## [4.0.0] - 2026-12-25
 
 ### Changed — Adaptive container

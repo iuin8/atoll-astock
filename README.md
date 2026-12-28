@@ -4,7 +4,7 @@ An A-share / index / ETF watchlist terminal for [Atoll](https://github.com/Ebull
 
 > **v4.0 · Adaptive container.** The page reports its desired NotchShape height through `POST /api/layout`:
 > `desiredShapeHeight = 460 + max(0, 26 + clamp(n+1, 5, 12)×46 + 38 − 316)` for n watchlist rows.
-> With the default three indices (or any n≤4) that is shape 460 → **482pt** open window on a physical notch (18pt shadow + 4pt bleed); with the eight-row list in the preview it is shape 622 → **644pt** (CGWindow measured on this Mac). The host clamps only against the shortest screen's safe visible height minus shadow/top inset. Requires the Atoll host changes in [PR #1009](https://github.com/Ebullioscopic/Atoll/pull/1009) (v4 adaptive-container commits; v3's 420 ceiling is gone).
+> With the default three indices (or any n≤4) that is shape 460 → **482pt** open window on a physical notch (18pt shadow + 4pt bleed); with the eight-row list in the preview it is shape 622 → **644pt** (CGWindow measured on this Mac). The host clamps only against the shortest screen's safe visible height minus shadow/top inset. Requires our Atoll fork ([iuin8/Atoll](https://github.com/iuin8/Atoll), PR #1009 branch, latest `c95cf9b`) and our kit fork ([iuin8/AtollExtensionKit](https://github.com/iuin8/AtollExtensionKit), `c5958c2`). The official version has been archived; `/Applications/Atoll.app` on this Mac is the signed fork.
 
 ![A股 v4 自适应自选终端主界面（638×562 网页 / 690×644 窗口，8 只自选）](preview.png)
 
@@ -31,8 +31,11 @@ An A-share / index / ETF watchlist terminal for [Atoll](https://github.com/Ebull
 ## 高度与宽度契约
 
 ```text
-Host:   shapeHeight = clamp(preferredHeight, baseHeight, max(baseHeight, shortest visibleFrame.height − 18 shadow − topInset))
-        window      = shapeHeight + 18 shadow + 4 bleed (physical notch) / + 6 top offset (Dynamic Island)
+Host:   screenAvailable = shortest visibleFrame.height − 18 shadow − topInset
+        userMax       = extensionTabHeightLimitEnabled ? extensionTabHeightLimit : ∞   // Settings, default off
+        effectiveMax  = max(baseHeight, min(screenAvailable, userMax))
+        shapeHeight   = clamp(preferredHeight, baseHeight, effectiveMax)
+        window        = shapeHeight + 18 shadow + 4 bleed (physical notch) / + 6 top offset (Dynamic Island)
 Page:   visibleRows = clamp(n + 1, 5, 12)
         leftNeed    = 26 + visibleRows×46 + 38
         shape       = 460 + max(0, leftNeed − 316)        // n≤4→460, n=5→484, n=6→530, n=8→622, n≥11→760
@@ -40,15 +43,17 @@ Page:   visibleRows = clamp(n + 1, 5, 12)
 ```
 
 - 宿主侧只按**真实屏幕安全区**限制；当前机器 visibleFrame 1130pt，可用 shape 远高于任意内容策略值；极矮屏回退 base，屏幕/Dock 变化会重新计算。宿主不再有 `extensionTabMaxPreferredHeight = 420`。
-- `AtollExtensionKit` 上游 pin 仍带 `tab.preferredHeight ≤ 420` 的便捷校验；宿主 v4 对 >420 的请求**只**把高度归一化为 420 来调用 kit 校验其余所有字段，通过后保留原始高度。这是明确披露的宿主策略兼容层，不是把 420 当窗口上限；若上游提供语义化 size policy 可移除。
+- **Kit 本身没有 420 上限**：我们 fork 了 [`iuin8/AtollExtensionKit`](https://github.com/iuin8/AtollExtensionKit)（main `c5958c2`）。`TabConfiguration.isValid` 对 `preferredHeight` 只要求正有限数（无 160–420 区间）；`AtollWidgetWebContentDescriptor.init` 也不再 clamp 到 420/640。宿主 `ExtensionDescriptorValidator` 直接调用 `descriptor.isValid`，**没有任何归一化副本或兼容绕过**。
+- **用户可配置最大高度**：设置 → 扩展 → `Limit extension tab height`（默认关闭）。关闭时仅由屏幕安全区限制；开启后显示 `Maximum tab height` 滑块（360–1200pt，步长 20，默认 760pt），最终高度为 `min(屏幕安全区, 用户上限)` 且不低于基准高度。开关/滑块对当前打开的扩展 tab 实时生效（真机：6 项默认 690×552；上限 460→690×482；实时 600→552、400→422、760→552；关闭→552）。见 [docs/live-v5-settings-off.png](docs/live-v5-settings-off.png)、[docs/live-v5-settings-on.png](docs/live-v5-settings-on.png)、[docs/live-v5-limited-460.png](docs/live-v5-limited-460.png)。
 - 后端 `INITIAL_SHAPE_HEIGHT = 420` 只是页面首次上报前的首帧 bootstrap 回退，不是上限；页面首次上报后即按内容高度更新（本机实测 622/644 生效）。
 - 460/760 等数字是**内容设计策略**（舒适最小页高、最多同时展示 12 行），不是宿主/协议封顶：页面在约 520–1000 宽、280–760+ 高的宿主视口下均流体布局且不裁切/不重叠；超过 12 行时左侧列表内部滚动。**实际宿主最小页高为 400**（基线 shape 460 − 60 chrome），因此日常不会落到 280–300；300/320 与 280 是压力边界：300 高时主图约 14px（可操作但不以可读性为卖点），≤290 时隐藏非必要图例、280 高主图约 25px；推荐正常使用视口 ≥520×400。
 - 宽度由宿主既有 notch 宽度设置决定（本机 690pt 窗口 / 638pt 网页面板）；扩展不请求宽度，但页面在所有宽度下使用 clamp/grid/flex 流体适配。
-- 真机验证（2026-12-25）：8 只自选 → **690×644**（shape 622，超过旧 420 上限）；删除 → **690×598**（shape 576）；搜索加回 → **690×644**；重启保持 644。详见 [docs/LIVE-VALIDATION-v4.md](docs/LIVE-VALIDATION-v4.md)。
+- 真机验证（2026-12-25，v4）：8 只自选 → **690×644**（shape 622，超过旧 420 上限）；删除 → **690×598**；搜索加回 → **690×644**；重启保持 644。详见 [docs/LIVE-VALIDATION-v4.md](docs/LIVE-VALIDATION-v4.md)。
+- 真机验证（2026-12-28，v5 fork）：6 项默认 off → **690×552**；设置页开启上限默认 760 → 仍 552；滑块 460 → **690×482**（页面重排、footer 可见）；滑块实时 600→552、400→422、760→552；关闭开关 → 552。详见 [docs/LIVE-VALIDATION-v5.md](docs/LIVE-VALIDATION-v5.md)。
 
 ## 运行
 
-需要 Node.js ≥ 22 与包含 PR #1009 v4 自适应容器提交的 Atoll 测试构建（旧 v3 宿主只接受 ≤420 且把 contentOnly 网内容固定在 preferredHeight，无法运行 v4 的更高窗口；stock Atoll 不兼容）。
+需要 Node.js ≥ 22 与我们的 Atoll fork（`iuin8/Atoll`，分支 `fix/extension-web-content-rounded-corners`，v5 提交 `c95cf9b`）与 kit fork（`iuin8/AtollExtensionKit` `c5958c2`）。官方 Atoll 3.1.0 与旧 v3/v4 宿主不兼容（官方版/旧测试版已归档到 `~/.Trash/atoll-official-backup-20261228-130837/`）；本机 `/Applications/Atoll.app` 是 Apple Development 签名的 fork（证书 183461750@qq.com TFXJ66P5N7）。
 
 ```bash
 git clone https://github.com/iuin8/atoll-astock.git
@@ -88,12 +93,12 @@ A股 tab 是 tab bar 最右侧的趋势线图标。
 npm test
 ```
 
-**147 tests / 147 pass / 0 fail / 0 skip**（2026-12-25，Chrome headless 真实执行，约 39s；本机存在 `host/Atoll` checkout。公开 clone 不含宿主源码时，宿主源码契约 1 项显式 skip，其余 146 项照常执行）：
+**147 tests / 147 pass / 0 fail / 0 skip**（2026-12-28，Chrome headless 真实执行；含 v5 宿主/kit 源码契约；本机存在 `host/Atoll` 与 `kit/AtollExtensionKit` checkout。公开 clone 不含宿主/kit 源码时，该项源码契约显式 skip，其余 146 项照常执行）：
 
 - 纯函数/数据契约（market 25、state 11、watchlist-store-search 23）与 API 集成（server-contract 9、server-api 18）：临时复制 `index.js`、stub 外部 fetch/WebSocket、临时 `ATOLL_ASTOCK_HOME`，真实 HTTP 请求覆盖 `/data`、`/api/watchlist`、`/api/search`、`POST /api/layout` 的正常与全部错误分支（Host guard、415/413/400、160..4000 边界、四舍五入、不等待 RPC），以及动态 `atoll.updateNotchExperience` 的单飞/pending 只发最新/失败 3s 重试/pre-present 门控/同值去重（120ms 最小发送间隔由源码契约断言，不是计时测试；socket 断线重连重置为代码审查项，无行为测试）；不触碰真实 `~/.atoll-astock` 或网络。
-- 静态契约（12）：流体 CSS/令牌、无固定 638×360/278/552×136/344×74 布局或 SVG 尺寸、无 JS 420 上限、POST /api/layout + ResizeObserver + rAF；宿主源码不变量（无 extensionTabMaxPreferredHeight、visibleFrame clamp、>420 归一化校验、contentOnly fillsAvailableHeight、屏幕变化重算）仅在本地存在 `host/Atoll` checkout 时执行，公开 clone 中该用例显式 skip。
+- 静态契约（12）：流体 CSS/令牌、无固定 638×360/278/552×136/344×74 布局或 SVG 尺寸、无 JS 420 上限、POST /api/layout + ResizeObserver + rAF；宿主/kit 源码不变量（无 extensionTabMaxPreferredHeight、直接 isValid 无归一化、依赖 fork pin、visibleFrame clamp、用户上限+屏幕优先、contentOnly fillsAvailableHeight、屏幕变化重算）仅在本地存在 `host/Atoll` / `kit/AtollExtensionKit` checkout 时执行，公开 clone 中该用例显式 skip。
 - 运行时 Chrome CDP（raw CDP，无 npm 依赖；缺 Chrome 时显式 skip，本机 0 skip）：原有主界面/详情/状态/自选/重排/实时套件 + 新增 **runtime-v4（9 项）**：多视口矩阵 638×760/530/400/320/300、560×400、760×650、900×760，以及窄屏 compact 520/540/560/600×300 与 520/638×280（主图 >0、无裁切/重叠、大数值不省略）、638×300+16 行列表内部滚动、按行数上报 460/484/530/576/622/668/714/760 + 删除/撤销、详情多视口（含 520×280/638×280 价格轴不溢出、时间/价格刻度 containment/不相交回归）、搜索、跨视口键盘+鼠标拖拽、上报失败 3s 重试与数量变化后的恢复（陈旧重试定时器清理是源码修复，由评审独立脚本验证，无专门仓库断言）。
-- 独立评审：[docs/REVIEW-v4.md](docs/REVIEW-v4.md)（v4 自适应容器）；v3 历史评审 [docs/REVIEW-v3.md](docs/REVIEW-v3.md)。
+- 独立评审：[docs/REVIEW-v5.md](docs/REVIEW-v5.md)（v5 fork Kit + 设置，release-ready YES）；[docs/REVIEW-v4.md](docs/REVIEW-v4.md)（v4 自适应容器）；v3 历史评审 [docs/REVIEW-v3.md](docs/REVIEW-v3.md)。
 
 ## 架构
 
@@ -150,14 +155,15 @@ rm ~/Library/LaunchAgents/com.fa.atoll-astock.plist
 ## 文件
 
 - `index.js`、`lib/*.js`、`dashboard.html`
+- v5：`docs/REVIEW-v5.md`、`docs/LIVE-VALIDATION-v5.md`、`docs/live-v5-*.png`（Kit fork：`https://github.com/iuin8/AtollExtensionKit`；宿主 fork：`https://github.com/iuin8/Atoll`）
 - v4：`docs/DESIGN-v4.md`、`docs/REVIEW-v4.md`、`docs/LIVE-VALIDATION-v4.md`、`docs/live-v4-*.png`
 - v3 历史：`docs/RESEARCH-v3.md`、`docs/DESIGN-v3.md`、`docs/REVIEW-v3.md`、`docs/LIVE-VALIDATION-v3.md`、`docs/live-v3-*.png`
 - `test/`、`preview*.png`、`ROADMAP.md`、`CHANGELOG.md`、`LICENSE`（MIT）
 
 ## 已知边界
 
-- 依赖 Atoll PR #1009 的 v4 宿主提交（无 420 内容上限 + contentOnly 弹性填满 + 屏幕安全区 clamp + 屏幕变化重算）；旧 v3 宿主/stock Atoll 会拒绝 >420 或按 webContent.preferredHeight 固定页面，不兼容 v4。
-- 上游 `AtollExtensionKit` pin `23d843e` 仍带 `preferredHeight ≤ 420` 便捷校验；宿主用归一化副本通过其结构校验后保留原始高度，这是宿主策略层的显式绕行；未修改第三方依赖。若上游后续提供语义化 size policy（fill/range），可删除该兼容层。
+- 需要我们的 Atoll fork（`iuin8/Atoll` PR #1009 分支，v5 `c95cf9b`）与 kit fork（`iuin8/AtollExtensionKit` `c5958c2`）；官方 Atoll 3.1.0 / v3 / v4 宿主不兼容。官方版与旧的 Atoll-Fix 已移到 `~/.Trash/atoll-official-backup-20261228-130837/`（可恢复）。
+- 本机 `/Applications/Atoll.app` 现为 Apple Development 签名（Team WF6KJR6KXT），不是官方 Developer ID 签名；macOS 会把它视为新应用，首次启动会重新询问 Downloads/Bluetooth/Apple Music 等可选权限（本机已全部拒绝），Accessibility 需在系统设置中重新授予才能使用依赖它的 HUD/计时器等功能；A股扩展与核心 notch 不需要这些权限即可工作。
 - 宽度不由扩展请求，仍由宿主既有 notch 宽度设置决定；页面在任意给定宽度流体适配，但不提供“内容驱动的窗口宽度”。
 - 高度以自选数量驱动、最多同时展示 12 行；超过后列表内部滚动。没有用户手动拖拽调整 notch 大小的交互（宿主没有该能力）。高度 300/320 与 280 是压力边界而非舒适可读尺寸（300 高主图约 14px，≤290 会隐藏非必要图例）；实际宿主最小页高 400，推荐正常使用视口 ≥520×400。
 - 自选是单机单用户文件；不做云同步/分组/多选/批量导入；列头点击按涨跌幅排序留待 v4.1。

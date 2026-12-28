@@ -107,3 +107,16 @@ CSS 设计令牌（:root）：
 4. **详情时间轴**：`#detailTimeAxis` 恢复 `position: relative`，绝对定位 `.axis-tick` 相对自己的容器定位（修复 v4 初版刻度跑顶/撞价格轴），QA 增加刻度 containment 与不相交断言。
 5. **页面重试定时器**：`postLayoutReport` 发送新上报前清除旧 `retryTimer`；无 AbortController 的 8s 超时也会 `finish(false)` 解开 inFlight。
 6. **测试诚实性**：120ms 最小间隔仅有源码契约断言（无计时行为测试）；socket 断线重连重置仅代码审查，无行为测试；宿主源码契约在无 `host/Atoll` 的公开 clone 中显式 skip。runtime-v4 增补窄/矮矩阵与详情价格轴断言。
+
+
+## 8. v5（2026-12-28）：移除兼容层，Kit fork + 用户最大高度设置
+
+- **去掉宿主归一化绕过。** fork `iuin8/AtollExtensionKit` main `c5958c2`：`TabConfiguration.isValid` 对 `preferredHeight` 仅要求正有限数；`AtollWidgetWebContentDescriptor.init` 去掉 420/640 clamp。宿主 `ExtensionDescriptorValidator` 直接调用 kit `descriptor.isValid`，不再构造归一化副本。
+- **Kit 依赖改为 fork：** 宿主 SPM 指向 `https://github.com/iuin8/AtollExtensionKit`，pin `c5958c258fab8285654d94f51e1e59e11f826d28`。
+- **用户最大高度：** 设置 → 扩展 → `Limit extension tab height`（默认关）；开启后 `Maximum tab height` 滑块 360–1200pt、步长 20、默认 760pt。
+  - 有效上限 = `max(baseHeight, min(screenAvailable, userMaxHeight ?? screenAvailable))`；请求再 clamp 到 `[baseHeight, 有效上限]`。
+  - `extensionTabHeightLimitEnabled` / `extensionTabHeightLimit` 默认 false / 760；Defaults publisher 在 `currentView == .extensionExperience` 时实时 `updateWindowSizeForTabSwitch()`，滑块调整立刻改变当前打开的扩展 tab 窗口。
+  - 默认关闭时行为与 v4 的屏幕安全区一致；这是用户主动限制，不是协议/库硬上限。
+- **本机安装：** 官方版与旧 Atoll-Fix 移到 `~/.Trash/atoll-official-backup-20261228-130837/`；`/Applications/Atoll.app` 为 Apple Development 签名的 fork。新签名使 TCC 权限重置（可选 Downloads/Bluetooth/Apple Music 均拒绝；Accessibility 需按需重新授予）。
+- **真机：** 6 项默认 690×552；开启上限默认 760 仍 552；滑块 460 → 690×482；实时 600→552、400→422、760→552；关闭→552。见 `docs/LIVE-VALIDATION-v5.md` 与 `docs/live-v5-*.png`。
+- **残余：** Swift NotchSizingTests 仅编译未运行；Dynamic Island/外接屏未实测；host/kit fork 依赖与官方上游 PR 的取舍已披露。

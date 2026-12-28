@@ -1,6 +1,6 @@
 {
   "name": "atoll-astock",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "private": true,
   "type": "module",
   "description": "Atoll 展开态 A股 tab：自适应容器自选行情终端（内容驱动高度、流体布局、拖拽排序、搜索添加、分时/K线详情）",

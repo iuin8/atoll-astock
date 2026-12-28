@@ -324,8 +324,18 @@ test("no new npm runtime dependencies; package stays ESM with node:test on Node 
 });
 
 const HOST_ROOT = resolve(HERE, "../../../host/Atoll");
+const KIT_CANDIDATES = [
+  resolve(HERE, "../../../kit/AtollExtensionKit"),
+  resolve(ROOT, "../kit/AtollExtensionKit"),
+  resolve(HERE, "../../../../kit/AtollExtensionKit"),
+];
+const KIT_ROOT = KIT_CANDIDATES.find((candidate) => existsSync(candidate)) || KIT_CANDIDATES[0];
 const hostFile = (rel) => {
   const path = resolve(HOST_ROOT, rel);
+  return existsSync(path) ? readFileSync(path, "utf8") : "";
+};
+const kitFile = (rel) => {
+  const path = resolve(KIT_ROOT, rel);
   return existsSync(path) ? readFileSync(path, "utf8") : "";
 };
 
@@ -384,9 +394,9 @@ test("v4 dashboard static contract: design tokens, fluid shell/workspace, no fix
   assert.match(jsCode, /clientWidth|getBoundingClientRect/, "chart sizing reads measured container dimensions");
 });
 
-test("v4 host source contract: no extensionTabMaxPreferredHeight, shortest visibleFrame clamp, >420 validator compatibility path, contentOnly fills, screen-change recompute", (t) => {
-  if (!existsSync(HOST_ROOT)) {
-    t.skip("host/Atoll checkout is not part of the public extension repository; host source text contract skipped");
+test("v5 host/kit source contract: fork kit pin, direct descriptor.isValid without normalization, height limit defaults + settings 360...1200/step 20, user cap narrowed by screen, Defaults publishers, contentOnly fill", (t) => {
+  if (!existsSync(HOST_ROOT) || !existsSync(KIT_ROOT)) {
+    t.skip("host/Atoll or kit/AtollExtensionKit checkout is not part of the public extension repository; v5 host/kit source contract skipped");
     return;
   }
   const notchSize = hostFile("DynamicIsland/sizing/NotchTabSize.swift");
@@ -394,22 +404,80 @@ test("v4 host source contract: no extensionTabMaxPreferredHeight, shortest visib
   const liveViews = hostFile("DynamicIsland/components/Extensions/ExtensionLiveActivityViews.swift");
   const app = hostFile("DynamicIsland/DynamicIslandApp.swift");
   const notchTests = hostFile("DynamicIslandTests/NotchSizingTests.swift");
-  assert.ok(notchSize.length > 500 && validator.length > 500 && liveViews.length > 500 && app.length > 500, "host source files missing under " + HOST_ROOT);
+  const defaultsSwift = hostFile("DynamicIsland/models/Constants.swift");
+  const extensionsSettings = hostFile("DynamicIsland/components/Settings/ExtensionsSettings.swift");
+  const pbxproj = hostFile("DynamicIsland.xcodeproj/project.pbxproj");
+  const packageResolved = hostFile("DynamicIsland.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved");
+  const kitNotch = kitFile("Sources/AtollExtensionKit/Models/AtollNotchExperienceDescriptor.swift");
+  const kitLock = kitFile("Sources/AtollExtensionKit/Models/AtollLockScreenWidgetDescriptor.swift");
+  for (const [name, text] of [
+    ["NotchTabSize.swift", notchSize], ["ExtensionDescriptorValidator.swift", validator], ["ExtensionLiveActivityViews.swift", liveViews],
+    ["DynamicIslandApp.swift", app], ["NotchSizingTests.swift", notchTests], ["Constants.swift", defaultsSwift],
+    ["ExtensionsSettings.swift", extensionsSettings], ["project.pbxproj", pbxproj], ["Package.resolved", packageResolved],
+    ["kit AtollNotchExperienceDescriptor.swift", kitNotch], ["kit AtollLockScreenWidgetDescriptor.swift", kitLock],
+  ]) {
+    assert.ok(text.length > 500, name + " missing/empty under host=" + HOST_ROOT + " kit=" + KIT_ROOT);
+  }
 
+  // 1) v5 dependency: host project points at the fork, pinned to the fork commit that removes hard-coded ceilings.
+  assert.match(pbxproj, /XCRemoteSwiftPackageReference\s+"AtollExtensionKit"[\s\S]{0,260}?repositoryURL\s*=\s*"https:\/\/github\.com\/iuin8\/AtollExtensionKit"/, "host Xcode project must reference the iuin8 AtollExtensionKit fork");
+  assert.doesNotMatch(pbxproj, /repositoryURL\s*=\s*"https:\/\/github\.com\/(?:TheBoredTeam|tibetgao)\/AtollExtensionKit/i, "AtollExtensionKit must not still point at the upstream org/repo");
+  let resolvedPackage;
+  try { resolvedPackage = JSON.parse(packageResolved); } catch (error) { assert.fail("Package.resolved is not valid JSON: " + error.message); }
+  const kitPin = (resolvedPackage.pins || []).find((pin) => String(pin.identity || "").toLowerCase() === "atollextensionkit");
+  assert.ok(kitPin, "Package.resolved must contain the atollextensionkit pin");
+  assert.equal(kitPin.location, "https://github.com/iuin8/AtollExtensionKit", "Package.resolved kit location is the fork");
+  assert.equal(kitPin.state?.revision, "c5958c258fab8285654d94f51e1e59e11f826d28", "Package.resolved pins the fork's no-ceiling revision");
+  assert.equal(kitPin.state?.branch, "main", "Package.resolved tracks the fork's main branch");
+
+  // 2) v5 validator: direct kit descriptor.isValid only; the v4 normalization/420 bypass is completely gone.
+  assert.match(validator, /static\s+func\s+validate\s*\(\s*_\s+descriptor:\s*AtollNotchExperienceDescriptor\s*\)\s*throws\s*\{\s*guard\s+descriptor\.isValid\s+else\s*\{\s*throw\s+ExtensionValidationError\.invalidDescriptor\(\s*"Missing mandatory fields"\s*\)/, "validator starts with a direct descriptor.isValid guard");
+  assert.match(validator, /guard\s+durationHint\s*>\s*0\s*,\s*durationHint\s*<=\s*21_600\s+else/, "validator keeps the durationHint bounds");
+  assert.doesNotMatch(validator, /normalized|validated|preferredHeight\s*>\s*420|preferredHeight\s*:\s*420|preferredHeight\.isFinite/, "validator must not normalize, clamp or bypass descriptor heights anymore");
+  assert.doesNotMatch(validator, /\b420\b/, "the v4 420 compatibility constant is removed from the validator");
+
+  // 3) v5 Defaults + Settings: off/760 defaults, Toggle gated under extension tabs, Slider 360...1200 step 20 with pt readout.
+  assert.match(defaultsSwift, /static\s+let\s+extensionTabHeightLimitEnabled\s*=\s*Key<Bool>\(\s*"extensionTabHeightLimitEnabled"\s*,\s*default:\s*false\s*\)/, "extensionTabHeightLimitEnabled defaults to false");
+  assert.match(defaultsSwift, /static\s+let\s+extensionTabHeightLimit\s*=\s*Key<Double>\(\s*"extensionTabHeightLimit"\s*,\s*default:\s*760\s*\)/, "extensionTabHeightLimit defaults to 760");
+  assert.match(extensionsSettings, /@Default\(\.extensionTabHeightLimitEnabled\)\s+private\s+var\s+extensionTabHeightLimitEnabled/, "settings binds the height-limit toggle default");
+  assert.match(extensionsSettings, /@Default\(\.extensionTabHeightLimit\)\s+private\s+var\s+extensionTabHeightLimit/, "settings binds the height-limit value default");
+  assert.match(extensionsSettings, /Defaults\.Toggle\(\s*String\(localized:\s*"Limit extension tab height"\s*\)\s*,\s*key:\s*\.extensionTabHeightLimitEnabled\s*\)/, "settings has the Limit extension tab height Toggle");
+  assert.match(extensionsSettings, /Slider\(\s*value:\s*\$extensionTabHeightLimit\s*,\s*in:\s*360\.\.\.1200\s*,\s*step:\s*20\s*\)/, "settings height Slider ranges 360...1200 step 20");
+  assert.match(extensionsSettings, /Text\(\s*"Maximum tab height"\s*\)/, "settings Slider label is Maximum tab height");
+  assert.match(extensionsSettings, /Text\(\s*"\\\(Int\(extensionTabHeightLimit\)\) pt"\s*\)/, "settings displays the selected height in pt");
+  const toggleAt = extensionsSettings.indexOf("Limit extension tab height");
+  const sliderAt = extensionsSettings.indexOf("Slider(value: $extensionTabHeightLimit");
+  assert.ok(toggleAt > 0 && sliderAt > toggleAt, "Toggle precedes the Slider in settings");
+  const gateAt = extensionsSettings.lastIndexOf("if extensionTabHeightLimitEnabled {", sliderAt);
+  assert.ok(gateAt > toggleAt && gateAt < sliderAt, "Slider is only shown when extensionTabHeightLimitEnabled is true");
+  const notchTabsGateAt = extensionsSettings.lastIndexOf("if enableExtensionNotchTabs {", toggleAt);
+  assert.ok(notchTabsGateAt > 0 && notchTabsGateAt < toggleAt, "the height limit Toggle lives under the Show extension tabs gate");
+
+  // 4) v5 NotchTabSize: no fixed content ceiling; user max narrows the screen ceiling; screen always wins.
   assert.doesNotMatch(notchSize, /extensionTabMaxPreferredHeight/, "the fixed extensionTabMaxPreferredHeight ceiling is removed");
+  assert.doesNotMatch(notchSize, /let\s+availableHeight\s*=|let\s+maxHeight\s*=\s*max\(\s*minHeight\s*,\s*availableHeight\s*\)/, "the v4 screen-only clamp is replaced by the v5 effectiveMax form");
   assert.match(notchSize, /NSScreen\.screens\.map\(\\\.visibleFrame\.height\)\.min\(\)/, "height uses the shortest safe visibleFrame.height");
-  assert.match(notchSize, /let\s+availableHeight\s*=\s*screenHeight\s*-\s*notchShadowPaddingStandard\s*-\s*topInset/, "available height = screen - shadow - topInset");
-  assert.match(notchSize, /let\s+maxHeight\s*=\s*max\(\s*minHeight\s*,\s*availableHeight\s*\)/, "max height is screen-derived, not a content cap");
-  assert.match(notchSize, /return\s+min\(\s*max\(\s*preferred\s*,\s*minHeight\s*\)\s*,\s*maxHeight\s*\)/, "clamp preferred between base and screen-derived max");
-  assert.doesNotMatch(notchSize, /let\s+extensionTabMaxPreferredHeight|min\([^\n]*\b420\b/, "no 420 host ceiling remains");
+  assert.match(notchSize, /let\s+userMaxHeight:\s*CGFloat\?\s*=\s*Defaults\[\.extensionTabHeightLimitEnabled\]\s*\?\s*CGFloat\(Defaults\[\.extensionTabHeightLimit\]\)\s*:\s*nil/, "extensionTabPreferredHeight reads the toggle and 760/desktop slider value into an optional userMaxHeight");
+  assert.match(notchSize, /extensionTabClampedPreferredHeight\([\s\S]{0,500}?userMaxHeight:\s*userMaxHeight/, "extensionTabPreferredHeight passes userMaxHeight into the clamp");
+  assert.match(notchSize, /userMaxHeight:\s*CGFloat\?\s*=\s*nil/, "clamp accepts an optional userMaxHeight (nil keeps the v4 screen-only behavior)");
+  assert.match(notchSize, /let\s+screenAvailable\s*=\s*screenHeight\s*-\s*notchShadowPaddingStandard\s*-\s*topInset/, "screenAvailable = screen - shadow - topInset");
+  assert.match(notchSize, /let\s+effectiveMax\s*=\s*max\(\s*minHeight\s*,\s*min\(\s*screenAvailable\s*,\s*userMaxHeight\s*\?\?\s*screenAvailable\s*\)\s*\)/, "effectiveMax = max(minHeight, min(screenAvailable, userMaxHeight ?? screenAvailable))");
+  assert.match(notchSize, /return\s+min\(\s*max\(\s*preferred\s*,\s*minHeight\s*\)\s*,\s*effectiveMax\s*\)/, "clamp preferred between base floor and effectiveMax");
+  assert.doesNotMatch(notchSize, /let\s+extensionTabMaxPreferredHeight|min\([^\n]*\b420\b/, "no fixed 420 host ceiling remains");
 
-  assert.match(validator, /preferredHeight\.isFinite/, "validator requires a finite tab height");
-  assert.match(validator, /preferredHeight\s*>\s*420/, "validator special-cases heights above the kit's convenience limit");
-  assert.match(validator, /preferredHeight\s*:\s*420/, "validator normalizes a copy to 420 for kit validation");
-  assert.match(validator, /guard\s+validated\.isValid\s+else/, "validator still applies every kit structural rule to the normalized copy");
-  assert.doesNotMatch(validator, /descriptor\.tab\?\.preferredHeight\s*=\s*420|var\s+descriptor\s*=|let\s+descriptor\s*=\s*AtollNotchExperienceDescriptor\([^)]*preferredHeight\s*:\s*420/, "validator must not mutate or replace the descriptor with the clamped copy");
-  assert.match(validator, /validated\s*=\s*descriptor/, "tall descriptor copy path is only for validation; valid original is accepted");
+  // 5) v5 app wiring: screen parameters and both height-limit Defaults publishers recompute only extension tabs.
+  assert.match(app, /NSApplication\.didChangeScreenParametersNotification/, "host observes screen parameter changes");
+  assert.match(app, /currentView\s*==\s*\.extensionExperience[\s\S]{0,220}updateWindowSizeForTabSwitch\(\)/, "screen changes re-run window sizing for extension tabs");
+  assert.match(app, /enableMinimalisticUI[\s\S]{0,160}updateWindowSizeForTabSwitch\(\)/, "screen changes re-run window sizing for minimalistic home");
+  assert.match(app, /Defaults\.publisher\(\.extensionTabHeightLimitEnabled,\s*options:\s*\[\]\)/, "host subscribes to the height-limit toggle Defaults publisher");
+  assert.match(app, /Defaults\.publisher\(\.extensionTabHeightLimit,\s*options:\s*\[\]\)/, "host subscribes to the height-limit value Defaults publisher");
+  const prefsStart = app.indexOf("let extensionTabHeightLimitPreferences");
+  const prefsEnd = app.indexOf("extensionTabHeightLimitPreferences", app.indexOf("Publishers.MergeMany(extensionTabHeightLimitPreferences)")) + 500;
+  assert.ok(prefsStart > 0 && app.includes("Publishers.MergeMany(extensionTabHeightLimitPreferences)"), "both Defaults publishers are merged");
+  const prefsBlock = app.slice(prefsStart, Math.min(app.length, prefsEnd));
+  assert.match(prefsBlock, /Publishers\.MergeMany\(extensionTabHeightLimitPreferences\)[\s\S]{0,420}?currentView\s*==\s*\.extensionExperience[\s\S]{0,180}?updateWindowSizeForTabSwitch\(\)/, "toggle/slider changes recompute the window only while an extension tab is current");
 
+  // 6) v4 contentOnly fill behavior must remain intact.
   assert.match(liveViews, /if\s+tabConfiguration\.contentLayout\s*==\s*\.contentOnly/, "contentOnly has its own layout path");
   assert.match(liveViews, /fillsAvailableHeight\s*:\s*true/, "contentOnly fills available height");
   assert.match(liveViews, /fillsAvailableHeight\s*:\s*false/, "standard layout keeps fixed fallback height");
@@ -419,13 +487,21 @@ test("v4 host source contract: no extensionTabMaxPreferredHeight, shortest visib
   const fixedFrameInElse = /\}\s*else\s*\{[\s\S]*?\.frame\(\s*height:\s*webDescriptor\.preferredHeight\s*\)/.test(contentStack);
   assert.ok(fixedFrameInElse, "standard layout branch retains the descriptor's fixed height");
 
-  assert.match(app, /NSApplication\.didChangeScreenParametersNotification/, "host observes screen parameter changes");
-  assert.match(app, /currentView\s*==\s*\.extensionExperience[\s\S]{0,220}updateWindowSizeForTabSwitch\(\)/, "screen changes re-run window sizing for extension tabs");
-  assert.match(app, /enableMinimalisticUI[\s\S]{0,160}updateWindowSizeForTabSwitch\(\)/, "screen changes re-run window sizing for minimalistic home");
+  // 7) Fork kit: notch preferredHeight is positive+finite only; lock-screen web content drops the 40..420 / 40..640 clamps.
+  assert.match(kitNotch, /if\s+!preferredHeight\.isFinite\s*\|\|\s*preferredHeight\s*<=\s*0\s*\{[\s\S]{0,80}?return\s+false/, "kit notch accepts any positive finite preferredHeight");
+  assert.doesNotMatch(kitNotch, /preferredHeight\s*<\s*160\s*\|\|\s*preferredHeight\s*>\s*420/, "kit notch no longer clamps preferredHeight to 160...420");
+  assert.doesNotMatch(kitNotch, /preferredHeight\s*>\s*420/, "kit notch has no 420 limit");
+  assert.match(kitLock, /self\.preferredHeight\s*=\s*preferredHeight\.isFinite\s*&&\s*preferredHeight\s*>\s*0\s*\?\s*preferredHeight\s*:\s*140/, "kit webContent keeps only a positive-finite fallback (140), no upper clamp");
+  assert.doesNotMatch(kitLock, /preferredHeight\s*=\s*min\(\s*max\(\s*preferredHeight/, "kit webContent no longer clamps preferredHeight to 40...420");
+  assert.match(kitLock, /self\.maximumContentWidth\s*=\s*width\.isFinite\s*&&\s*width\s*>\s*0\s*\?\s*width\s*:\s*nil/, "kit webContent accepts any positive finite maximumContentWidth without a 640 cap");
+  assert.doesNotMatch(kitLock, /maximumContentWidth\s*=\s*max\(\s*40\s*,\s*min\(\s*width\s*,\s*640\s*\)\s*\)/, "kit webContent 40...640 width clamp is removed");
 
   // Host unit tests are text-checked only here; running xcodebuild is outside this extension test scope.
-  assert.ok(notchTests.length > 500, "NotchSizingTests.swift missing");
   assert.match(notchTests, /extensionTabClampedPreferredHeight\(\s*600\b/, "NotchSizingTests covers a 600pt request");
   assert.match(notchTests, /extensionTabClampedPreferredHeight\(\s*900\b/, "NotchSizingTests covers a 900pt request");
+  assert.match(notchTests, /userMaxHeight:\s*600\b/, "NotchSizingTests covers a user-narrowed height");
+  assert.match(notchTests, /userMaxHeight:\s*1400\b/, "NotchSizingTests covers screen ceiling beating a larger user limit");
+  assert.match(notchTests, /Defaults\.Keys\.extensionTabHeightLimitEnabled\.defaultValue/, "NotchSizingTests checks the toggle default");
+  assert.match(notchTests, /Defaults\.Keys\.extensionTabHeightLimit\.defaultValue,\s*760/, "NotchSizingTests checks the 760 default");
 });
 
